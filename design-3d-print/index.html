@@ -52,12 +52,6 @@
     aside { border-right: 0; border-top: 1px solid var(--line); }
   }
 </style>
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-} }
-</script>
 </head>
 <body>
 <div class="app">
@@ -150,21 +144,29 @@
   const msg = m => { st.textContent = m; st.style.display = m ? 'block' : 'none'; };
   msg('Laster 3D-visning …');
   window.__bootTimer = setTimeout(() => msg('3D-visningen lastes ikke. Sjekk nettforbindelsen og last siden på nytt.'), 20000);
-  function start() {
+  // Vanlige skript (ikke ES-moduler), lastet ett og ett: virker i flest nettlesere og innebygde visninger.
+  const BASE = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
+  const LIBS = ['build/three.min.js', 'examples/js/libs/opentype.min.js', 'examples/js/controls/OrbitControls.js',
+    'examples/js/exporters/STLExporter.js', 'examples/js/loaders/FontLoader.js', 'examples/js/loaders/TTFLoader.js'];
+  function load(i) {
+    if (i === LIBS.length) {
+      const s = document.createElement('script');
+      s.textContent = document.getElementById('app-code').textContent;
+      document.body.appendChild(s);
+      return;
+    }
     const s = document.createElement('script');
-    s.type = 'module';
-    s.textContent = document.getElementById('app-code').textContent;
-    document.body.appendChild(s);
+    s.src = BASE + LIBS[i];
+    s.onload = () => load(i + 1);
+    s.onerror = () => { clearTimeout(window.__bootTimer); msg('Kunne ikke laste 3D-biblioteket (' + LIBS[i].split('/').pop() + '). Last siden på nytt.'); };
+    document.head.appendChild(s);
   }
+  function start() { load(0); }
   if (document.readyState === 'complete') setTimeout(start, 0); else window.addEventListener('load', () => setTimeout(start, 0));
 })();
 </script>
 <script type="text/plain" id="app-code">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-import { TTFLoader } from 'three/addons/loaders/TTFLoader.js';
-import { Font } from 'three/addons/loaders/FontLoader.js';
+const { OrbitControls, STLExporter, TTFLoader, Font } = THREE;
 const bootStatus = document.getElementById('status');
 const bootMsg = m => { bootStatus.textContent = m; bootStatus.style.display = m ? 'block' : 'none'; };
 clearTimeout(window.__bootTimer); bootMsg('');
@@ -206,6 +208,10 @@ catch (err) { console.error(err); bootMsg('Nettleseren din kan ikke vise 3D (Web
 const SMALL = Math.min(screen.width, screen.height) < 700;
 renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
+// Samme lys- og fargeoppførsel som nyere three.js
+renderer.physicallyCorrectLights = true;
+renderer.outputEncoding = THREE.sRGBEncoding;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
 view.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
