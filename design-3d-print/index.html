@@ -142,27 +142,36 @@
 (function () {
   const st = document.getElementById('status');
   const msg = m => { st.textContent = m; st.style.display = m ? 'block' : 'none'; };
-  msg('Laster 3D-visning …');
-  window.__bootTimer = setTimeout(() => msg('3D-visningen lastes ikke. Sjekk nettforbindelsen og last siden på nytt.'), 20000);
+  let step = 'venter på siden';
+  window.addEventListener('error', e => { if (e.message) msg('Feil i 3D-visningen: ' + e.message + ' (' + step + ')'); });
+  window.addEventListener('unhandledrejection', e => msg('Feil i 3D-visningen: ' + (e.reason && e.reason.message || e.reason)));
+  msg('Laster 3D-visning … (' + step + ')');
+  window.__bootTimer = setTimeout(() => msg('3D-visningen stoppet ved: ' + step + '. Send gjerne et bilde av denne meldingen.'), 20000);
   // Vanlige skript (ikke ES-moduler), lastet ett og ett: virker i flest nettlesere og innebygde visninger.
   const BASE = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
   const LIBS = ['build/three.min.js', 'examples/js/libs/opentype.min.js', 'examples/js/controls/OrbitControls.js',
     'examples/js/exporters/STLExporter.js', 'examples/js/loaders/FontLoader.js', 'examples/js/loaders/TTFLoader.js'];
   function load(i) {
     if (i === LIBS.length) {
+      step = 'starter 3D-visningen';
+      msg('Laster 3D-visning … (' + step + ')');
       const s = document.createElement('script');
       s.textContent = document.getElementById('app-code').textContent;
       document.body.appendChild(s);
       return;
     }
+    step = 'fil ' + (i + 1) + ' av ' + LIBS.length + ': ' + LIBS[i].split('/').pop();
+    msg('Laster 3D-visning … (' + step + ')');
     const s = document.createElement('script');
     s.src = BASE + LIBS[i];
     s.onload = () => load(i + 1);
     s.onerror = () => { clearTimeout(window.__bootTimer); msg('Kunne ikke laste 3D-biblioteket (' + LIBS[i].split('/').pop() + '). Last siden på nytt.'); };
     document.head.appendChild(s);
   }
-  function start() { load(0); }
-  if (document.readyState === 'complete') setTimeout(start, 0); else window.addEventListener('load', () => setTimeout(start, 0));
+  let started = false;
+  function start() { if (started) return; started = true; load(0); }
+  if (document.readyState === 'complete') setTimeout(start, 0);
+  else { window.addEventListener('load', () => setTimeout(start, 0)); setTimeout(start, 1500); }
 })();
 </script>
 <script type="text/plain" id="app-code">
