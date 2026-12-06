@@ -54,7 +54,7 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
 </script>
@@ -143,25 +143,32 @@
   </form>
 </dialog>
 
-<script type="module">
-// 3D-biblioteket hentes etter at siden er vist, så siden aldri blir stående og laste.
+<script>
+// Selve appen startes først når siden er ferdig lastet, så den aldri holder siden igjen.
+(function () {
+  const st = document.getElementById('status');
+  const msg = m => { st.textContent = m; st.style.display = m ? 'block' : 'none'; };
+  msg('Laster 3D-visning …');
+  window.__bootTimer = setTimeout(() => msg('3D-visningen lastes ikke. Sjekk nettforbindelsen og last siden på nytt.'), 20000);
+  function start() {
+    const s = document.createElement('script');
+    s.type = 'module';
+    s.textContent = document.getElementById('app-code').textContent;
+    document.body.appendChild(s);
+  }
+  if (document.readyState === 'complete') setTimeout(start, 0); else window.addEventListener('load', () => setTimeout(start, 0));
+})();
+</script>
+<script type="text/plain" id="app-code">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { TTFLoader } from 'three/addons/loaders/TTFLoader.js';
+import { Font } from 'three/addons/loaders/FontLoader.js';
 const bootStatus = document.getElementById('status');
 const bootMsg = m => { bootStatus.textContent = m; bootStatus.style.display = m ? 'block' : 'none'; };
-bootMsg('Laster 3D-visning …');
-const bootTimer = setTimeout(() => bootMsg('3D-visningen bruker lang tid å laste. Sjekk nettforbindelsen og last siden på nytt.'), 20000);
+clearTimeout(window.__bootTimer); bootMsg('');
 (async () => {
-let THREE, OrbitControls, STLExporter, TTFLoader, Font;
-try {
-  const mods = await Promise.all([
-    import('three'), import('three/addons/controls/OrbitControls.js'), import('three/addons/exporters/STLExporter.js'),
-    import('three/addons/loaders/TTFLoader.js'), import('three/addons/loaders/FontLoader.js'),
-  ]);
-  THREE = mods[0]; ({ OrbitControls } = mods[1]); ({ STLExporter } = mods[2]); ({ TTFLoader } = mods[3]); ({ Font } = mods[4]);
-} catch (err) {
-  clearTimeout(bootTimer); console.error(err);
-  bootMsg('Kunne ikke laste 3D-visningen. Last siden på nytt.'); return;
-}
-clearTimeout(bootTimer); bootMsg('');
 
 /* ================= INNSTILLINGER (endres av Bakkland) =================
    Bestillinger sendes som e-post via kundens e-postprogram. Er ORDER_ENDPOINT satt (f.eks. en Formspree-
