@@ -164,8 +164,17 @@
     msg('Laster 3D-visning … (' + step + ')');
     const s = document.createElement('script');
     s.src = BASE + LIBS[i];
-    s.onload = () => load(i + 1);
-    s.onerror = () => { clearTimeout(window.__bootTimer); msg('Kunne ikke laste 3D-biblioteket (' + LIBS[i].split('/').pop() + '). Last siden på nytt.'); };
+    // Filene for skrift (opentype, TTFLoader) er valgfrie: henger de, starter 3D-visningen uten tekst.
+    const optional = i >= 4 || LIBS[i].indexOf('opentype') >= 0;
+    let done = false;
+    const next = () => { if (done) return; done = true; load(i + 1); };
+    s.onload = next;
+    s.onerror = () => {
+      if (optional) { next(); return; }
+      done = true; clearTimeout(window.__bootTimer);
+      msg('Kunne ikke laste 3D-biblioteket (' + LIBS[i].split('/').pop() + '). Last siden på nytt.');
+    };
+    if (optional) setTimeout(next, 8000);
     document.head.appendChild(s);
   }
   let started = false;
