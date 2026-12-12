@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design for 3D-print – Bakkland Multiservice</title>
+<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, og holder, deksel eller støpeform som lages til en opplastet STL. Ligner en enkel CAD-konfigurator.">
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2330; --muted: #6b7280;
@@ -19,6 +20,8 @@
   legend { font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 8px; }
   .shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .shapes button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 4px; font-size: 12.5px; cursor: pointer; color: var(--ink); }
+  .grp { font-size: 12px; color: var(--muted); margin: 10px 0 6px; }
+  .grp:first-child { margin-top: 0; }
   .shapes button .ic { display: block; font-size: 20px; line-height: 1.2; }
   .shapes button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
   .swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -44,30 +47,116 @@
   dialog h2 { margin: 0 0 6px; font-size: 18px; }
   dialog .summary { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 10px 0; white-space: pre-line; }
   dialog .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .price { background: #eef6ff; border: 1px solid #cfe2ff; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 10px; }
+  .price b { font-size: 17px; }
+  .price small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
   .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+  .grid2 label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+  .grid2 input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+  .grid2 select { width: 100%; }
+  .warn { font-size: 12.5px; color: #8a4b00; background: #fff6e5; border: 1px solid #f3d29b; border-radius: 8px; padding: 8px 10px; margin-top: 10px; }
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; min-height: 0; }
     main { order: -1; height: 340px; }
     .hint { display: none; }
     aside { border-right: 0; border-top: 1px solid var(--line); }
+    body.edit main { position: sticky; top: 0; z-index: 5; height: 46vh; min-height: 260px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    body.edit aside h1 { display: none; }
+    body.edit aside { border-top: 0; }
   }
+  /* Steg 1: velg hva du vil lage. Steg 2: forhåndsvisning + valg for det du valgte */
+  body.pick main, body.pick aside > fieldset:not(#shapesFs), body.pick .price, body.pick .actions, body.pick .editbar { display: none !important; }
+  body.pick .app { grid-template-columns: 1fr; }
+  body.pick aside { border: 0; width: 100%; max-width: 980px; margin: 0 auto; padding: 22px 16px 32px; }
+  body.pick h1 { font-size: 22px; }
+  body.pick #shapesFs legend { font-size: 17px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  body.pick .shapes { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  body.pick .shapes button { padding: 12px 6px 10px; font-size: 13px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  body.pick .shapes button .ic { font-size: 30px; margin-bottom: 4px; }
+  body.pick .shapes button[aria-pressed="true"] { box-shadow: 0 1px 2px rgba(0,0,0,.05); border-color: var(--line); }
+  body.pick .grp { font-size: 14px; font-weight: 600; color: var(--ink); margin: 20px 0 8px; }
+  body.edit #shapesFs, body.edit .sub { display: none; }
+  .editbar { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; z-index: 2; pointer-events: none; }
+  .editbar > * { pointer-events: auto; }
+  .editbar .back { padding: 8px 12px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,.12); font-size: 14px; }
+  .editbar .cur { background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.edit .status { top: 58px; }
+  /* Måling */
+  .editbar .mbtn { margin-left: auto; padding: 8px 12px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,.12); font-size: 14px; white-space: nowrap; }
+  .editbar .mbtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .mpanel { position: absolute; right: 10px; top: 56px; z-index: 3; width: min(280px, calc(100% - 20px)); box-sizing: border-box; background: rgba(255,255,255,.95); border: 1px solid var(--line); border-radius: 10px; padding: 8px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+  .mmodes { display: flex; gap: 4px; flex-wrap: wrap; }
+  .mmodes button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 9px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--ink); }
+  .mmodes button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent) inset; font-weight: 600; }
+  .mres { margin-top: 6px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .mres b { font-size: 15px; }
+.tracePrev{display:block;max-width:100%;max-height:260px;margin:8px 0 4px;border:1px solid #d0d7de;border-radius:8px;background:#fff}
+.traceMsg{margin:0;font-size:.85rem;color:#57606a}
+.traceTools{margin:2px 0 6px;font-size:.85rem}.traceTools [hidden]{display:none!important}
+.traceSens{display:flex;align-items:center;gap:8px;margin:0 0 6px}.traceSens input{flex:1;min-width:0}
+.traceBtns{display:flex;flex-wrap:wrap;gap:6px}.traceBtns button{font:inherit;padding:6px 10px;border:1px solid #d0d7de;border-radius:8px;background:#fff;cursor:pointer}
+.traceBtns button.on,.traceBtns button[aria-pressed="true"]{background:#1f6feb;color:#fff;border-color:#1f6feb}.traceBtns button:disabled{opacity:.45;cursor:default}
 </style>
 </head>
-<body>
+<body class="pick">
 <div class="app">
   <aside>
     <h1>Design for 3D-print</h1>
-    <p class="sub">Velg figur, farge, størrelse og tekst. Se resultatet i 3D, last ned STL eller send bestilling.</p>
+    <p class="sub">Velg hva du vil lage. Etterpå tilpasser du mål, materiale, farge og tekst, ser resultatet i 3D og får en veiledende pris.</p>
 
-    <fieldset>
-      <legend>Grunnfigur</legend>
-      <div class="shapes" id="shapes">
-        <button type="button" data-shape="keychain"><span class="ic">🔑</span>Nøkkelring</button>
-        <button type="button" data-shape="plate"><span class="ic">▭</span>Navneskilt</button>
-        <button type="button" data-shape="heart"><span class="ic">♥</span>Hjerte</button>
-        <button type="button" data-shape="star"><span class="ic">★</span>Stjerne</button>
-        <button type="button" data-shape="cube"><span class="ic">◼</span>Kube</button>
-        <button type="button" data-shape="cylinder"><span class="ic">⬤</span>Sylinder</button>
+    <fieldset id="shapesFs">
+      <legend>Hva vil du lage?</legend>
+      <div id="shapes">
+        <p class="grp">Gaver og pynt</p>
+        <div class="shapes">
+          <button type="button" data-shape="keychain"><span class="ic">🔑</span>Nøkkelring</button>
+          <button type="button" data-shape="plate"><span class="ic">▭</span>Navneskilt</button>
+          <button type="button" data-shape="sign"><span class="ic">🪧</span>Skilt med hull</button>
+          <button type="button" data-shape="heart"><span class="ic">♥</span>Hjerte</button>
+          <button type="button" data-shape="star"><span class="ic">★</span>Stjerne</button>
+          <button type="button" data-shape="cube"><span class="ic">◼</span>Kube</button>
+          <button type="button" data-shape="cylinder"><span class="ic">⬤</span>Sylinder</button>
+          <button type="button" data-shape="cutter"><span class="ic">🍪</span>Kakeform</button>
+          <button type="button" data-shape="litho"><span class="ic">🖼️</span>Lithofan</button>
+          <button type="button" data-shape="pettag"><span class="ic">🐾</span>Hundetegn</button>
+          <button type="button" data-shape="ornament"><span class="ic">🎄</span>Julepynt</button>
+          <button type="button" data-shape="medal"><span class="ic">🏅</span>Medalje / pokal</button>
+          <button type="button" data-shape="pot"><span class="ic">🪴</span>Plantepotte</button>
+          <button type="button" data-shape="phone"><span class="ic">📱</span>Mobilholder / stativ</button>
+        </div>
+        <p class="grp">Tekniske deler</p>
+        <div class="shapes">
+          <button type="button" data-shape="pipe"><span class="ic">◎</span>Rør</button>
+          <button type="button" data-shape="reducer"><span class="ic">▽</span>Rørovergang</button>
+          <button type="button" data-shape="coupler"><span class="ic">⧉</span>Muffe</button>
+          <button type="button" data-shape="endcap"><span class="ic">⊙</span>Endelokk / propp</button>
+          <button type="button" data-shape="clamp"><span class="ic">∩</span>Rørklammer</button>
+          <button type="button" data-shape="bracket"><span class="ic">∟</span>Vinkelbrakett</button>
+          <button type="button" data-shape="spacer"><span class="ic">⬡</span>Distanse</button>
+          <button type="button" data-shape="knob"><span class="ic">✲</span>Knott</button>
+          <button type="button" data-shape="hook"><span class="ic">🪝</span>Krok / knagg</button>
+          <button type="button" data-shape="cable"><span class="ic">〰</span>Kabelholder</button>
+          <button type="button" data-shape="box"><span class="ic">📦</span>Boks med lokk</button>
+          <button type="button" data-shape="shelf"><span class="ic">◺</span>Hylleknekt</button>
+          <button type="button" data-shape="handle"><span class="ic">⌒</span>Skuffehåndtak / -knott</button>
+          <button type="button" data-shape="wheel"><span class="ic">◉</span>Hjul / trinse</button>
+          <button type="button" data-shape="gear"><span class="ic">⚙️</span>Tannhjul</button>
+          <button type="button" data-shape="hinge"><span class="ic">⫘</span>Hengsel</button>
+        </div>
+        <p class="grp">Gridfinity (oppbevaring i skuffer)</p>
+        <div class="shapes">
+          <button type="button" data-shape="gfbin"><span class="ic">▦</span>Gridfinity-boks</button>
+          <button type="button" data-shape="gfbase"><span class="ic">▩</span>Gridfinity-bunnplate</button>
+          <button type="button" data-shape="gftool"><span class="ic">🔧</span>Verktøyinnlegg fra bilde</button>
+          <button type="button" data-shape="gfplate"><span class="ic">🧰</span>Innlegg fra bilde på baseplate</button>
+          <button type="button" data-shape="gfholes"><span class="ic">⬡</span>Holder med hull (bits, penner)</button>
+        </div>
+        <p class="grp">Har du din egen fil?</p>
+        <div class="shapes">
+          <button type="button" data-shape="upload"><span class="ic">📤</span>Egen STL-fil</button>
+          <button type="button" data-shape="fit"><span class="ic">🧩</span>Passende del til din STL</button>
+        </div>
       </div>
     </fieldset>
 
@@ -82,7 +171,14 @@
       <div class="swatches" id="textColors" style="margin-top:8px"></div>
     </fieldset>
 
-    <fieldset>
+    <fieldset id="paramFs" hidden>
+      <legend id="paramLegend">Mål</legend>
+      <div class="grid2" id="paramGrid"></div>
+      <p class="note" id="paramNote"></p>
+      <div class="warn" id="sizeWarn" hidden></div>
+    </fieldset>
+
+    <fieldset id="sizeFs">
       <legend>Størrelse</legend>
       <label class="row" for="size">Bredde <span class="val" id="sizeVal"></span></label>
       <input type="range" id="size" min="20" max="200" step="1" value="60">
@@ -90,7 +186,7 @@
       <input type="range" id="thick" min="2" max="60" step="0.5" value="4">
     </fieldset>
 
-    <fieldset>
+    <fieldset id="textFs">
       <legend>Tekst</legend>
       <input type="text" id="text" maxlength="24" value="Bakkland" aria-label="Tekst på figuren">
       <label class="row" for="textSize">Tekststørrelse <span class="val" id="textSizeVal"></span></label>
@@ -102,15 +198,26 @@
       </select>
     </fieldset>
 
+    <div class="price" id="price" hidden></div>
     <div class="actions">
       <button class="btn primary" id="orderBtn" type="button">Send bestilling</button>
       <button class="btn ghost" id="stlBtn" type="button">Last ned STL</button>
+      <button class="btn ghost" id="shareBtn" type="button">Kopier lenke til designet</button>
       <button class="btn ghost" id="resetBtn" type="button">Tilbakestill visning</button>
     </div>
   </aside>
 
   <main>
     <div id="view"></div>
+    <div class="editbar">
+      <button class="btn ghost back" id="backBtn" type="button">← Velg noe annet</button>
+      <span class="cur" id="curName"></span>
+      <button class="btn ghost mbtn" id="measureBtn" type="button" aria-pressed="false">📏 Mål</button>
+    </div>
+    <div class="mpanel" id="mPanel" hidden>
+      <div class="mmodes"><button type="button" data-mm="dist" aria-pressed="true">Avstand</button><button type="button" data-mm="dia" aria-pressed="false">Diameter / hull</button><button type="button" id="mClear">Nullstill</button></div>
+      <div class="mres" id="mRes"></div>
+    </div>
     <div class="status" id="status"></div>
     <div class="dims" id="dims"></div>
     <div class="hint">Dra for å rotere · scroll for å zoome</div>
@@ -288,19 +395,36 @@ const CONFIG = {
     PETG: { name: 'PETG', info: 'Seigere og tåler fukt og sol bedre. Til bruk ute og i bruksting.', colors: ['svart', 'hvit'] },
     ABS:  { name: 'ABS',  info: 'Tåler varme og slag best. Til deler som blir varme eller slitt.', colors: ['svart', 'hvit'] },
   },
+  // Byggeflaten på skriveren (bredde, dybde, høyde i mm). Større deler får en melding om at de må deles opp.
+  BUILD_VOLUME: [256, 256, 256], // Bambu Lab P1S
+  // Veiledende pris. Regnes ut fra volumet: vekt (g) og printetid. Sett SHOW: false for å skjule prisen.
+  PRICE: {
+    SHOW: true,
+    PER_KG: { PLA: 400, PETG: 450, ABS: 450 }, // kr per kg filament
+    PER_HOUR: 25,      // kr per time på skriveren
+    START: 49,         // fast oppstartspris per bestilling
+    MIN: 99,           // minstepris
+    G_PER_HOUR: 18,    // omtrent hvor mange gram skriveren legger per time
+    INFILL: 0.15,      // fyll inni delen (15 %)
+    DENSITY: { PLA: 1.24, PETG: 1.27, ABS: 1.04 }, // g/cm³
+  },
+  // Adressen til siden på nettstedet der modulen ligger (brukes i delelenker). Tom = adressen til denne filen.
+  PAGE_URL: '',
 };
 // ======================================================================
 
-const SHAPE_NAMES = { keychain: 'Nøkkelring', plate: 'Navneskilt', heart: 'Hjerte', star: 'Stjerne', cube: 'Kube', cylinder: 'Sylinder' };
+const SHAPE_NAMES = { keychain: 'Nøkkelring', plate: 'Navneskilt', heart: 'Hjerte', star: 'Stjerne', cube: 'Kube', cylinder: 'Sylinder', sign: 'Skilt med hull' };
+const shapeName = k => SHAPE_NAMES[k] || (TEMPLATES[k] && TEMPLATES[k].name) || k;
 const DEFAULTS = {
   keychain: { size: 60, thick: 4 }, plate: { size: 120, thick: 4 }, heart: { size: 60, thick: 5 },
   star: { size: 70, thick: 5 }, cube: { size: 40, thick: 40 }, cylinder: { size: 50, thick: 30 },
+  sign: { size: 150, thick: 4 },
 };
 const TEXT_DEPTH = 1.2; // mm opphøyd tekst
 
 const state = {
   shape: 'keychain', size: 60, thick: 4, text: 'Bakkland', textSize: 70, textStyle: 'raised',
-  material: 'PLA', color: CONFIG.COLORS.bla, twoColor: true, textColor: CONFIG.COLORS.hvit,
+  pv: {}, pvAll: {}, material: 'PLA', color: CONFIG.COLORS.bla, twoColor: true, textColor: CONFIG.COLORS.hvit,
 };
 
 /* ---------- Scene ---------- */
@@ -349,6 +473,84 @@ display.add(model);
 
 const baseMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 });
 const textMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 });
+
+/* ---------- Måling: trykk på delen for å sette punkter (mm) ---------- */
+const ghostG = new THREE.Group();            // den opplastede delen vist gjennomsiktig (eksporteres ikke)
+display.add(ghostG);
+const ghostMat = new THREE.MeshStandardMaterial({ color: 0xf08c00, roughness: 0.6, transparent: true, opacity: 0.45, depthWrite: false });
+const measG = new THREE.Group();
+display.add(measG);
+const MEAS = { on: false, mode: 'dist', pts: [] };
+const measMat = new THREE.MeshBasicMaterial({ color: 0xe8590c, depthTest: false });
+const measLineMat = new THREE.LineBasicMaterial({ color: 0xe8590c, depthTest: false });
+const fmm = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+function circle3(a, b, c) {                 // sirkel gjennom tre punkter i rommet
+  const ab = b.clone().sub(a), ac = c.clone().sub(a), n = ab.clone().cross(ac), n2 = n.lengthSq();
+  if (n2 < 1e-6 * ab.lengthSq() * ac.lengthSq() || n2 < 1e-10) return null;
+  const off = n.clone().cross(ab).multiplyScalar(ac.lengthSq()).add(ac.clone().cross(n).multiplyScalar(ab.lengthSq())).divideScalar(2 * n2);
+  return { c: a.clone().add(off), r: off.length(), n: n.normalize() };
+}
+function measClear() {
+  measG.children.slice().forEach(o => { measG.remove(o); o.geometry.dispose(); });
+  MEAS.pts = []; measShow();
+}
+function measDraw() {
+  measG.children.slice().forEach(o => { measG.remove(o); o.geometry.dispose(); });
+  const P = MEAS.pts;
+  if (!P.length) return;
+  const sz = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length(), r = Math.max(0.3, sz * 0.008);
+  const add = o => { o.renderOrder = 999; measG.add(o); };
+  for (const p of P) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), measMat); m.position.copy(p); add(m); }
+  if (MEAS.mode === 'dist' && P.length === 2) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(P), measLineMat));
+  if (MEAS.mode === 'dia' && P.length === 3) {
+    const C = circle3(P[0], P[1], P[2]);
+    if (C) {
+      const u = P[0].clone().sub(C.c).normalize(), v = C.n.clone().cross(u), pts = [];
+      for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; pts.push(C.c.clone().addScaledVector(u, Math.cos(a) * C.r).addScaledVector(v, Math.sin(a) * C.r)); }
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), measLineMat));
+    }
+  }
+}
+function measShow() {
+  const el = document.getElementById('mRes'), P = MEAS.pts;
+  if (!el) return;
+  if (MEAS.mode === 'dist') {
+    if (P.length === 2) {
+      const d = P[1].clone().sub(P[0]);
+      el.innerHTML = `Avstand: <b>${fmm(d.length())} mm</b><br>Bredde ${fmm(Math.abs(d.x))} · dybde ${fmm(Math.abs(d.y))} · høyde ${fmm(Math.abs(d.z))} mm`;
+    } else el.textContent = P.length ? 'Trykk på punkt nr. 2.' : 'Trykk på to punkter på delen for å måle avstanden mellom dem. Dra som vanlig for å snu delen.';
+  } else if (P.length === 3) {
+    const C = circle3(P[0], P[1], P[2]);
+    el.innerHTML = C ? `Diameter: <b>${fmm(C.r * 2)} mm</b><br>Radius ${fmm(C.r)} mm` : 'Punktene ligger på en rett linje. Trykk på tre punkter rundt kanten.';
+  } else el.textContent = `Trykk på tre punkter rundt kanten av et hull eller en rund flate (${P.length} av 3). Spre dem godt.`;
+}
+const measRay = new THREE.Raycaster(), measNdc = new THREE.Vector2();
+function measPick(e) {
+  const rc = renderer.domElement.getBoundingClientRect();
+  measNdc.set((e.clientX - rc.left) / rc.width * 2 - 1, -(e.clientY - rc.top) / rc.height * 2 + 1);
+  measRay.setFromCamera(measNdc, camera);
+  const hit = measRay.intersectObjects([...model.children, ...ghostG.children], false)[0];
+  if (!hit) return;
+  if (MEAS.pts.length >= (MEAS.mode === 'dist' ? 2 : 3)) MEAS.pts = [];
+  MEAS.pts.push(display.worldToLocal(hit.point.clone()));
+  measDraw(); measShow();
+}
+{
+  const btn = document.getElementById('measureBtn'), panel = document.getElementById('mPanel'), el = renderer.domElement;
+  btn.onclick = () => { MEAS.on = !MEAS.on; btn.setAttribute('aria-pressed', MEAS.on); panel.hidden = !MEAS.on; measClear(); };
+  panel.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.mm) { MEAS.mode = b.dataset.mm; panel.querySelectorAll('[data-mm]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+    measClear();
+  };
+  // Et kort trykk uten å dra setter et punkt; dra roterer som før.
+  let down = null;
+  el.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; });
+  el.addEventListener('pointerup', e => {
+    if (MEAS.on && down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && Date.now() - down.t < 700) measPick(e);
+    down = null;
+  });
+}
 
 /* ---------- Font (støtter æ, ø, å) ---------- */
 let font = null;
@@ -413,12 +615,1628 @@ function textGeometry(maxW, maxH) {
   return g;
 }
 
+/* ================= MALER MED MÅL (tekniske deler, kakeform, lithofan) =================
+   Hver mal har en liste med mål (params) og en build-funksjon som lager delene (mm, Z opp). */
+const SCREWS = [['3.4', 'M3'], ['4.5', 'M4'], ['5.5', 'M5'], ['6.6', 'M6'], ['9', 'M8']];
+const NUTS = { M4: [7, 3.2, 4.5], M5: [8, 4, 5.5], M6: [10, 5, 6.6], M8: [13, 6.5, 9] }; // nøkkelvidde, høyde, hull for bolt
+const MEASURE = [['ut', 'utvendig mål'], ['inn', 'innvendig mål']];
+const screwName = v => (SCREWS.find(s => s[0] === String(v)) || [0, v + ' mm'])[1];
+
+const G = {
+  rrect(w, h, r = 0, cx = 0, cy = 0) {
+    const s = new THREE.Shape(), x = cx - w / 2, y = cy - h / 2;
+    r = Math.max(0, Math.min(r, w / 2 - 0.01, h / 2 - 0.01));
+    if (r <= 0.01) { s.moveTo(x, y); s.lineTo(x + w, y); s.lineTo(x + w, y + h); s.lineTo(x, y + h); s.closePath(); return s; }
+    s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0, false);
+    s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2, false);
+    s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false);
+    s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, 1.5 * Math.PI, false);
+    return s;
+  },
+  circle(r, cx = 0, cy = 0) { const s = new THREE.Shape(); s.absarc(cx, cy, r, 0, Math.PI * 2, false); return s; },
+  hole(r, cx = 0, cy = 0) { return circlePath(cx, cy, r); },
+  hex(af, cx = 0, cy = 0) {
+    const s = new THREE.Shape(), R = af / Math.sqrt(3);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a); i ? s.lineTo(x, y) : s.moveTo(x, y); }
+    s.closePath(); return s;
+  },
+  poly(pts) { const s = new THREE.Shape(); pts.forEach((p, i) => i ? s.lineTo(p.x, p.y) : s.moveTo(p.x, p.y)); s.closePath(); return s; },
+  ext(shape, depth, z0 = 0, seg = 32) { return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: seg }).translate(0, 0, z0); },
+  // Dreid profil: punkter [r, z] som en lukket figur. Rekkefølgen rettes slik at flatene vender ut.
+  lathe(rz) {
+    let pts = rz.map(([r, z]) => new THREE.Vector2(Math.max(0, r), z));
+    if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
+    pts.push(pts[0].clone());
+    return new THREE.LatheGeometry(pts, 128).rotateX(Math.PI / 2);
+  },
+  // Profil tegnet i X/Z-planet (sett fra siden), trukket ut «width» i Y-retning og sentrert.
+  side(shape, width, seg = 32) { return G.ext(shape, width, 0, seg).rotateX(Math.PI / 2).translate(0, width / 2, 0); },
+  // Forskyv en lukket kurve utover med avstand d (gjæring begrenset ved spisse hjørner).
+  offset(pts, d) {
+    const n = pts.length, out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p = pts[i], p1 = pts[(i + 1) % n];
+      const e0 = p.clone().sub(p0).normalize(), e1 = p1.clone().sub(p).normalize();
+      const n0 = new THREE.Vector2(e0.y, -e0.x), n1 = new THREE.Vector2(e1.y, -e1.x);
+      const m = n0.clone().add(n1), len = m.length();
+      if (len < 1e-6) { out.push(p.clone().add(n1.multiplyScalar(d))); continue; }
+      m.divideScalar(len);
+      out.push(p.clone().add(m.multiplyScalar(d / Math.max(m.dot(n1), 0.4))));
+    }
+    return out;
+  },
+  cleanPts(pts) {
+    const out = [];
+    for (const p of pts) if (!out.length || p.distanceTo(out[out.length - 1]) > 0.05) out.push(p.clone());
+    while (out.length > 2 && out[0].distanceTo(out[out.length - 1]) < 0.05) out.pop();
+    if (THREE.ShapeUtils.isClockWise(out)) out.reverse();
+    return out;
+  },
+};
+
+/* Tekst i gitt størrelse (brukes av kakeform-stempelet). */
+function textGeo(str, maxW, maxH, depth = TEXT_DEPTH, mirror = false) {
+  if (!font || !str.trim()) return null;
+  const shapes = font.generateShapes(str.trim(), 10);
+  if (!shapes.length) return null;
+  const g = new THREE.ExtrudeGeometry(shapes, { depth, bevelEnabled: false, curveSegments: 8 });
+  g.computeBoundingBox();
+  const bb = g.boundingBox, w = bb.max.x - bb.min.x, h = bb.max.y - bb.min.y, k = Math.min(maxW / w, maxH / h);
+  g.translate(-(bb.min.x + w / 2), -(bb.min.y + h / 2), 0);
+  g.scale(mirror ? -k : k, k, 1);
+  if (mirror) { // speiling snur trekantene: bytt to hjørner i hver trekant så flatene vender ut igjen
+    for (const attr of Object.values(g.attributes)) {
+      const n = attr.itemSize, a = attr.array;
+      for (let i = 0; i + 2 < attr.count; i += 3) for (let c = 0; c < n; c++) { const t = a[(i + 1) * n + c]; a[(i + 1) * n + c] = a[(i + 2) * n + c]; a[(i + 2) * n + c] = t; }
+    }
+  }
+  return g;
+}
+
+/* Lithofan: høydekart fra bilde (mørkt = tykt). */
+let litho = { img: null, name: '' };
+function defaultLithoCanvas() {
+  const c = document.createElement('canvas'); c.width = 300; c.height = 200;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(150, 100, 10, 150, 100, 170); gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#333');
+  x.fillStyle = gr; x.fillRect(0, 0, 300, 200);
+  x.fillStyle = '#111'; x.font = 'bold 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('Ditt bilde', 150, 100);
+  return c;
+}
+function lithoGeometry(W, tMin, tMax, maxCols) {
+  const src = litho.img || defaultLithoCanvas();
+  const iw = src.naturalWidth || src.width, ih = src.naturalHeight || src.height;
+  const H = W * ih / iw, nx = Math.max(20, Math.round(maxCols)), ny = Math.max(10, Math.round(nx * ih / iw));
+  const c = document.createElement('canvas'); c.width = nx; c.height = ny;
+  const cx = c.getContext('2d'); cx.drawImage(src, 0, 0, nx, ny);
+  const px = cx.getImageData(0, 0, nx, ny).data;
+  const pos = [], idx = [], N = nx * ny, at = (i, j) => j * nx + i;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = (j * nx + i) * 4, lum = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) / 255;
+    pos.push(-W / 2 + W * i / (nx - 1), H / 2 - H * j / (ny - 1), tMin + (1 - lum) * (tMax - tMin));
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) pos.push(-W / 2 + W * i / (nx - 1), H / 2 - H * j / (ny - 1), 0);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = at(i, j), b = at(i + 1, j), c2 = at(i, j + 1), d = at(i + 1, j + 1);
+    idx.push(a, c2, b, b, c2, d);                       // topp (vender opp)
+    idx.push(N + a, N + b, N + c2, N + b, N + d, N + c2); // bunn (vender ned)
+  }
+  const edge = [];
+  for (let i = 0; i < nx - 1; i++) edge.push([at(i, 0), at(i + 1, 0)]);
+  for (let j = 0; j < ny - 1; j++) edge.push([at(nx - 1, j), at(nx - 1, j + 1)]);
+  for (let i = nx - 1; i > 0; i--) edge.push([at(i, ny - 1), at(i - 1, ny - 1)]);
+  for (let j = ny - 1; j > 0; j--) edge.push([at(0, j), at(0, j - 1)]);
+  for (const [a, b] of edge) idx.push(a, N + a, b, b, N + a, N + b);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return { g, H };
+}
+
+function cutterOutline(form, S) {
+  let shape;
+  if (form === 'hjerte') shape = heartShape(S);
+  else if (form === 'stjerne') shape = starShape(S / 2, S / 4.2);
+  else if (form === 'rund') shape = G.circle(S / 2);
+  else if (form === 'firkant') shape = G.rrect(S, S, S * 0.12);
+  else if (form === 'tre') {
+    const k = S / 100, P = (x, y) => new THREE.Vector2(x * k, y * k);
+    shape = G.poly([P(-8, -50), P(8, -50), P(8, -38), P(38, -38), P(16, -12), P(30, -12), P(10, 14), P(22, 14), P(0, 50),
+      P(-22, 14), P(-10, 14), P(-30, -12), P(-16, -12), P(-38, -38), P(-8, -38)]);
+  } else { // pepperkakemann: armer, bein og kropp, med hodet som en bue over
+    const k = S / 100, body = [[-9, 21], [-36, 14], [-40, 8], [-36, 2], [-14, 4], [-16, -20], [-26, -42], [-24, -50], [-14, -50], [0, -26],
+      [14, -50], [24, -50], [26, -42], [16, -20], [14, 4], [36, 2], [40, 8], [36, 14], [9, 21]];
+    const pts = body.map(([x, y]) => new THREE.Vector2(x * k, y * k));
+    for (let a = -40; a <= 220; a += 10) pts.push(new THREE.Vector2(Math.cos(a * Math.PI / 180) * 15 * k, (34 + Math.sin(a * Math.PI / 180) * 15) * k));
+    shape = G.poly(pts);
+  }
+  return G.cleanPts(shape.getPoints(48));
+}
+
+const TEMPLATES = {
+  pipe: {
+    name: 'Rør', params: [
+      { k: 'd', label: 'Ø (mm)', min: 2, max: 500, step: 0.5, def: 50 },
+      { k: 'm', label: 'Målet er', type: 'sel', opts: MEASURE, def: 'ut' },
+      { k: 'len', label: 'Lengde (mm)', min: 5, max: 3000, def: 150 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 0.8, max: 20, step: 0.1, def: 3 },
+    ],
+    note: 'Utvendig mål: røret skal inn i noe. Innvendig mål: røret skal tres utenpå noe.',
+    build(p) {
+      const R = p.d / 2 + (p.m === 'inn' ? p.wall : 0), r = Math.max(0.5, R - p.wall);
+      return [[G.lathe([[r, 0], [R, 0], [R, p.len], [r, p.len]])]];
+    },
+  },
+  reducer: {
+    name: 'Rørovergang', params: [
+      { k: 'dA', label: 'Ø ende 1 (mm)', min: 2, max: 500, step: 0.5, def: 50 },
+      { k: 'mA', label: 'Målet for ende 1 er', type: 'sel', opts: MEASURE, def: 'ut' },
+      { k: 'dB', label: 'Ø ende 2 (mm)', min: 2, max: 500, step: 0.5, def: 100 },
+      { k: 'mB', label: 'Målet for ende 2 er', type: 'sel', opts: MEASURE, def: 'ut' },
+      { k: 'len', label: 'Lengde (mm)', min: 5, max: 3000, def: 150 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 0.8, max: 20, step: 0.1, def: 3 },
+      { k: 'collar', label: 'Rett stykke i hver ende (mm)', min: 0, max: 200, def: 20 },
+    ],
+    note: 'Utvendig mål: enden skal inn i noe. Innvendig mål: enden skal tres utenpå noe. Veggen legges på riktig side.',
+    build(p) {
+      const w = p.wall, L = p.len, c = Math.min(p.collar, L / 2 - 0.5);
+      const rA = p.dA / 2 + (p.mA === 'inn' ? w : 0), rB = p.dB / 2 + (p.mB === 'inn' ? w : 0);
+      const iA = Math.max(0.5, rA - w), iB = Math.max(0.5, rB - w);
+      const pr = [[iA, 0], [rA, 0]];
+      if (c > 0) pr.push([rA, c], [rB, L - c]);
+      pr.push([rB, L], [iB, L]);
+      if (c > 0) pr.push([iB, L - c], [iA, c]);
+      return [[G.lathe(pr)]];
+    },
+  },
+  coupler: {
+    name: 'Muffe', params: [
+      { k: 'dA', label: 'Utvendig Ø på rør 1 (mm)', min: 3, max: 400, step: 0.5, def: 32 },
+      { k: 'dB', label: 'Utvendig Ø på rør 2 (mm)', min: 3, max: 400, step: 0.5, def: 32 },
+      { k: 'depth', label: 'Innstikk for hvert rør (mm)', min: 5, max: 150, def: 25 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 1, max: 15, step: 0.1, def: 2.5 },
+      { k: 'stop', label: 'Stopp-kant i midten', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'tol', label: 'Klaring (mm)', min: 0, max: 2, step: 0.05, def: 0.3 },
+    ],
+    note: 'Muffen tres utenpå begge rørene. Mål rørenes utvendige diameter; klaringen gjør at de går lett inn.',
+    build(p) {
+      const a = p.dA / 2 + p.tol, b = p.dB / 2 + p.tol, w = p.wall, D = p.depth, mid = 4, top = 2 * D + mid;
+      const lip = p.stop === 'ja' ? Math.max(0.5, Math.min(a, b) - 2) : null;
+      const pr = [[a, 0], [a + w, 0], [a + w, D], [b + w, D + mid], [b + w, top], [b, top], [b, D + mid]];
+      if (lip) pr.push([lip, D + mid], [lip, D]);
+      pr.push([a, D]);
+      return [[G.lathe(pr)]];
+    },
+  },
+  endcap: {
+    name: 'Endelokk / propp', params: [
+      { k: 'type', label: 'Type', type: 'sel', opts: [['lokk', 'Lokk (tres utenpå)'], ['propp', 'Propp (settes inni)']], def: 'lokk' },
+      { k: 'form', label: 'Form', type: 'sel', opts: [['rund', 'Rund'], ['firkant', 'Firkantet']], def: 'rund' },
+      { k: 'd', label: 'Mål på røret (mm)', min: 3, max: 300, step: 0.5, def: 40 },
+      { k: 'depth', label: 'Dybde (mm)', min: 3, max: 100, def: 15 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 1, max: 10, step: 0.1, def: 2 },
+      { k: 'tol', label: 'Klaring (mm)', min: 0, max: 2, step: 0.05, def: 0.2 },
+    ],
+    note: 'Lokk: oppgi rørets utvendige mål. Propp: oppgi rørets innvendige mål. Firkantet: målet er sidelengden.',
+    build(p) {
+      const top = p.wall, w = p.wall, D = p.depth;
+      if (p.form === 'rund') {
+        if (p.type === 'lokk') { const r = p.d / 2 + p.tol, R = r + w; return [[G.lathe([[0, 0], [R, 0], [R, top + D], [r, top + D], [r, top], [0, top]])]]; }
+        const r = p.d / 2 - p.tol, F = p.d / 2 + 3;
+        return [[G.lathe([[0, 0], [F, 0], [F, top], [r, top], [r, top + D], [Math.max(0.5, r - w), top + D], [Math.max(0.5, r - w), top], [0, top]])]];
+      }
+      if (p.type === 'lokk') {
+        const S = p.d + 2 * p.tol, O = S + 2 * w, sk = G.rrect(O, O, 2); sk.holes.push(G.rrect(S, S, 1));
+        return [[G.ext(G.rrect(O, O, 2), top)], [G.ext(sk, D, top - 0.01)]];
+      }
+      const S = p.d - 2 * p.tol, pl = G.rrect(S, S, 1); pl.holes.push(G.rrect(S - 2 * w, S - 2 * w, 0.5));
+      return [[G.ext(G.rrect(S + 6, S + 6, 2), top)], [G.ext(pl, D, top - 0.01)]];
+    },
+  },
+  clamp: {
+    name: 'Rørklammer', params: [
+      { k: 'd', label: 'Utvendig Ø på røret (mm)', min: 4, max: 200, step: 0.5, def: 22 },
+      { k: 'width', label: 'Bredde (mm)', min: 5, max: 60, def: 15 },
+      { k: 'wall', label: 'Godstykkelse (mm)', min: 1.5, max: 10, step: 0.1, def: 3 },
+      { k: 'screw', label: 'Skruehull', type: 'sel', opts: SCREWS, def: '4.5' },
+    ],
+    note: 'Klammeret holder røret inntil veggen, med ett skruehull på hver side.',
+    build(p) {
+      const r = p.d / 2 + 0.3, R = r + p.wall, h = r, W = p.width, hd = +p.screw, F = hd + 8;
+      const s = new THREE.Shape();
+      s.moveTo(-R, 0); s.lineTo(-r, 0); s.lineTo(-r, h); s.absarc(0, h, r, Math.PI, 0, true);
+      s.lineTo(r, 0); s.lineTo(R, 0); s.lineTo(R, h); s.absarc(0, h, R, 0, Math.PI, false); s.lineTo(-R, 0);
+      const out = [[G.side(s, W, 48)]];
+      for (const sg of [-1, 1]) {
+        const cx = sg * (R + F / 2 - 0.5), f = G.rrect(F, W, 2, cx, 0); f.holes.push(G.hole(hd / 2, cx, 0));
+        out.push([G.ext(f, p.wall)]);
+      }
+      return out;
+    },
+  },
+  bracket: {
+    name: 'Vinkelbrakett', params: [
+      { k: 'a', label: 'Lengde, liggende del (mm)', min: 10, max: 250, def: 50 },
+      { k: 'b', label: 'Lengde, stående del (mm)', min: 10, max: 250, def: 50 },
+      { k: 'width', label: 'Bredde (mm)', min: 8, max: 150, def: 20 },
+      { k: 't', label: 'Tykkelse (mm)', min: 2, max: 15, step: 0.5, def: 4 },
+      { k: 'n', label: 'Hull per side', type: 'sel', opts: [['0', 'Ingen'], ['1', '1'], ['2', '2'], ['3', '3']], def: '1' },
+      { k: 'screw', label: 'Skruehull', type: 'sel', opts: SCREWS, def: '4.5' },
+      { k: 'gusset', label: 'Avstiver i hjørnet', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+    ],
+    build(p) {
+      const n = +p.n, hr = +p.screw / 2, t = p.t, W = p.width;
+      const holes = (len, sh, cx) => { for (let i = 0; i < n; i++) sh.holes.push(G.hole(hr, t + (len - t) * (i + 0.5) / n, 0)); return sh; };
+      const flat = holes(p.a, G.rrect(p.a, W, 2, p.a / 2, 0));
+      const up = holes(p.b, G.rrect(p.b, W, 2, p.b / 2, 0));
+      const out = [[G.ext(flat, t)], [G.ext(up, t).rotateY(-Math.PI / 2).translate(t, 0, 0)]];
+      if (p.gusset === 'ja') {
+        const gs = Math.min(p.a, p.b) * 0.45, gw = Math.min(3, W / 4), s = new THREE.Shape();
+        s.moveTo(t - 0.01, t - 0.01); s.lineTo(t + gs, t - 0.01); s.lineTo(t - 0.01, t + gs); s.closePath();
+        for (const y of [-W / 2 + gw / 2, W / 2 - gw / 2]) out.push([G.side(s, gw).translate(0, y, 0)]);
+      }
+      return out;
+    },
+  },
+  spacer: {
+    name: 'Distanse', params: [
+      { k: 'form', label: 'Form', type: 'sel', opts: [['rund', 'Rund'], ['hex', 'Sekskant']], def: 'rund' },
+      { k: 'd', label: 'Utvendig Ø (mm)', min: 4, max: 100, step: 0.5, def: 12 },
+      { k: 'h', label: 'Høyde (mm)', min: 1, max: 200, step: 0.5, def: 10 },
+      { k: 'screw', label: 'Hull til skrue', type: 'sel', opts: SCREWS, def: '5.5' },
+    ],
+    build(p) {
+      const s = p.form === 'hex' ? G.hex(p.d) : G.circle(p.d / 2);
+      s.holes.push(G.hole(Math.min(+p.screw / 2, p.d / 2 - 0.8)));
+      return [[G.ext(s, p.h, 0, 48)]];
+    },
+  },
+  knob: {
+    name: 'Knott', params: [
+      { k: 'd', label: 'Diameter (mm)', min: 15, max: 100, def: 32 },
+      { k: 'h', label: 'Høyde (mm)', min: 8, max: 60, def: 18 },
+      { k: 'grips', label: 'Antall grep', min: 0, max: 24, step: 1, def: 8 },
+      { k: 'nut', label: 'Mutter / bolt', type: 'sel', opts: [['M4', 'M4'], ['M5', 'M5'], ['M6', 'M6'], ['M8', 'M8']], def: 'M6' },
+    ],
+    note: 'Mutteren trykkes inn fra undersiden. Bolten går gjennom til 3 mm under toppen.',
+    build(p) {
+      const [af, nh, bolt] = NUTS[p.nut], R = p.d / 2, n = Math.round(p.grips);
+      const outline = () => {
+        const pts = [];
+        for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2, r = n ? R * (1 - 0.07 * (1 + Math.cos(n * a)) / 2) : R; pts.push(new THREE.Vector2(r * Math.cos(a), r * Math.sin(a))); }
+        return G.poly(pts);
+      };
+      const top = 3, nutH = Math.min(nh + 0.4, p.h - top - 1);
+      const s1 = outline(); s1.holes.push(G.hex(af + 0.3));
+      const s2 = outline(); s2.holes.push(G.hole(bolt / 2));
+      return [[G.ext(s1, nutH)], [G.ext(s2, p.h - top - nutH + 0.01, nutH - 0.005)], [G.ext(outline(), top, p.h - top)]];
+    },
+  },
+  hook: {
+    name: 'Krok / knagg', params: [
+      { k: 'plate', label: 'Høyde på veggplate (mm)', min: 20, max: 200, def: 60 },
+      { k: 'width', label: 'Bredde (mm)', min: 8, max: 80, def: 20 },
+      { k: 'arm', label: 'Hvor langt ut fra veggen (mm)', min: 10, max: 150, def: 40 },
+      { k: 'tip', label: 'Høyde på tuppen (mm)', min: 0, max: 60, def: 12 },
+      { k: 't', label: 'Tykkelse (mm)', min: 3, max: 15, step: 0.5, def: 5 },
+      { k: 'screw', label: 'Skruehull (2 stk)', type: 'sel', opts: SCREWS, def: '4.5' },
+    ],
+    note: 'Ligger flatt som den printes: veggplaten på bordet, armen peker opp.',
+    build(p) {
+      const L = p.plate, t = p.t, W = p.width, x0 = 3, a = t + 1, hr = +p.screw / 2;
+      const pl = G.rrect(L, W, 3, L / 2, 0);
+      for (const f of [0.55, 0.85]) pl.holes.push(G.hole(hr, L * f, 0));
+      const s = new THREE.Shape(), zt = p.arm;
+      s.moveTo(x0, t - 0.01); s.lineTo(x0 + a, t - 0.01); s.lineTo(x0 + a, zt - a);
+      if (p.tip > 0) { s.lineTo(x0 + a + p.tip, zt - a); s.lineTo(x0 + a + p.tip, zt); } else s.lineTo(x0 + a, zt);
+      s.lineTo(x0, zt); s.closePath();
+      return [[G.ext(pl, t)], [G.side(s, W)]];
+    },
+  },
+  cable: {
+    name: 'Kabelholder', params: [
+      { k: 'd', label: 'Kabeltykkelse (mm)', min: 2, max: 40, step: 0.5, def: 6 },
+      { k: 'n', label: 'Antall kabler', min: 1, max: 10, step: 1, def: 3 },
+      { k: 'width', label: 'Bredde (mm)', min: 5, max: 40, def: 10 },
+      { k: 'screw', label: 'Skruehull i endene', type: 'sel', opts: [['0', 'Ingen'], ...SCREWS], def: '4.5' },
+    ],
+    note: 'Kablene klikkes ned i holderne ovenfra.',
+    build(p) {
+      const w = 1.6, base = 2, rc = p.d / 2 + 0.2, Rc = rc + w, W = p.width, n = Math.round(p.n), pitch = 2 * Rc + 2;
+      const hd = +p.screw, endL = hd ? hd + 6 : 2, L = n * pitch + 2 * endL;
+      const pl = G.rrect(L, W, 2);
+      if (hd) for (const sg of [-1, 1]) pl.holes.push(G.hole(hd / 2, sg * (L / 2 - endL / 2), 0));
+      const out = [[G.ext(pl, base)]];
+      const al = Math.asin(Math.min(0.95, 0.38 * p.d / rc)), a0 = Math.PI / 2 + al, a1 = Math.PI / 2 - al + Math.PI * 2;
+      for (let i = 0; i < n; i++) {
+        const cx = -n * pitch / 2 + pitch * (i + 0.5), cz = base + rc - 0.2, s = new THREE.Shape();
+        s.absarc(cx, cz, Rc, a0, a1, false);
+        s.lineTo(cx + rc * Math.cos(a1), cz + rc * Math.sin(a1));
+        s.absarc(cx, cz, rc, a1, a0, true);
+        s.closePath();
+        out.push([G.side(s, W, 48)]);
+      }
+      return out;
+    },
+  },
+  box: {
+    name: 'Boks med lokk', params: [
+      { k: 'w', label: 'Bredde (mm)', min: 20, max: 300, def: 80 },
+      { k: 'dp', label: 'Dybde (mm)', min: 20, max: 300, def: 60 },
+      { k: 'h', label: 'Høyde (mm)', min: 10, max: 250, def: 40 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 1.2, max: 6, step: 0.1, def: 2 },
+      { k: 'r', label: 'Runding i hjørnene (mm)', min: 0, max: 30, def: 6 },
+      { k: 'lid', label: 'Lokk', type: 'sel', opts: [['ja', 'Ja, legges ved siden av'], ['nei', 'Uten lokk']], def: 'ja' },
+    ],
+    note: 'Målene er utvendige. Lokket har en kant som går ned i boksen.',
+    build(p) {
+      const w = p.wall, r = p.r, W = p.w, D = p.dp, inner = (m, rr) => G.rrect(W - 2 * m, D - 2 * m, Math.max(0, rr));
+      const walls = G.rrect(W, D, r); walls.holes.push(inner(w, r - w));
+      const out = [[G.ext(G.rrect(W, D, r), w)], [G.ext(walls, p.h - w, w - 0.01)]];
+      if (p.lid === 'ja') {
+        const off = W + 10, c = 0.3, lip = inner(w + c, r - w - c); lip.holes.push(inner(2 * w + c, r - 2 * w - c));
+        out.push([G.ext(G.rrect(W, D, r), w).translate(off, 0, 0)], [G.ext(lip, 5, w - 0.01).translate(off, 0, 0)]);
+      }
+      return out;
+    },
+  },
+  cutter: {
+    name: 'Kakeform', params: [
+      { k: 'form', label: 'Figur', type: 'sel', opts: [['hjerte', 'Hjerte'], ['stjerne', 'Stjerne'], ['tre', 'Juletre'], ['mann', 'Pepperkakemann'], ['rund', 'Rund'], ['firkant', 'Firkant']], def: 'hjerte' },
+      { k: 'size', label: 'Størrelse (mm)', min: 25, max: 200, def: 70 },
+      { k: 'h', label: 'Høyde (mm)', min: 8, max: 40, def: 15 },
+      { k: 'wall', label: 'Skjærekant (mm)', min: 0.6, max: 2, step: 0.1, def: 0.9 },
+      { k: 'text', label: 'Navn på stempel (valgfritt)', type: 'text', def: '', wide: true },
+    ],
+    note: 'Med navn får du også et stempel som trykker navnet inn i deigen.',
+    hasText: p => !!p.text.trim(),
+    build(p) {
+      const pts = cutterOutline(p.form, p.size);
+      const wallS = G.poly(G.offset(pts, p.wall)); wallS.holes.push(G.poly(pts));
+      const fl = G.poly(G.offset(pts, p.wall + 3)); fl.holes.push(G.poly(pts));
+      const out = [[G.ext(wallS, p.h, 0, 12)], [G.ext(fl, 1.5, 0, 12)]];
+      if (p.text.trim()) {
+        const tw = Math.min(p.size * 1.1, 14 * p.text.trim().length + 10), th = Math.max(16, p.size * 0.25), x = p.size / 2 + 8 + tw / 2;
+        // Stempel: plate med speilvendt, opphøyd navn (leses riktig i deigen)
+        out.push([G.ext(G.rrect(tw + 8, th + 8, 3, 0, 0), 5).translate(x, 0, 0)]);
+        const tg = textGeo(p.text, tw, th, 1.6, true);
+        if (tg) out.push([tg.translate(x, 0, 4.99), 'text']);
+      }
+      return out;
+    },
+  },
+  litho: {
+    name: 'Lithofan', params: [
+      { k: 'file', label: 'Bilde', type: 'file', wide: true },
+      { k: 'w', label: 'Bredde (mm)', min: 40, max: 250, def: 100 },
+      { k: 'tmin', label: 'Tynnest (lyse partier, mm)', min: 0.4, max: 3, step: 0.1, def: 0.8 },
+      { k: 'tmax', label: 'Tykkest (mørke partier, mm)', min: 1.5, max: 6, step: 0.1, def: 3 },
+      { k: 'frame', label: 'Ramme (mm)', min: 0, max: 15, step: 0.5, def: 4 },
+      { k: 'stand', label: 'Fot', type: 'sel', opts: [['ja', 'Ja, med fot'], ['nei', 'Uten fot']], def: 'ja' },
+    ],
+    note: 'Last opp et bilde. Det vises når lys skinner gjennom. Hvit PLA gir best resultat.',
+    build(p) {
+      const cols = Math.min(240, Math.max(60, p.w * 1.6));
+      const { g, H } = lithoGeometry(p.w, p.tmin, p.tmax, cols);
+      const out = [[g]];
+      if (p.frame > 0) {
+        const f = G.rrect(p.w + 2 * p.frame, H + 2 * p.frame, 1.5); f.holes.push(G.rrect(p.w - 0.02, H - 0.02, 0));
+        out.push([G.ext(f, p.tmax + 0.6)]);
+      }
+      if (p.stand === 'ja') {
+        const sw = p.w + 2 * p.frame, y0 = -H / 2 - p.frame;
+        // fot langs nedre kant (står 15 mm opp mens den printes), så bildet kan stå når det reises opp
+        out.push([new THREE.BoxGeometry(sw, 4, 15).translate(0, y0 - 2 + 0.01, 7.5)]);
+      }
+      return out;
+    },
+  },
+};
+/* ================= GRIDFINITY (åpen standard av Zack Freedman, MIT-lisens) =================
+   Rutenett 42 mm, høydeenhet 7 mm, boksene er 0,5 mm mindre enn rutene. */
+const GF = { pitch: 42, unitH: 7, clear: 0.5, r: 3.75, wall: 1.2 };
+// Avrundet rektangel som punktliste med fast antall punkter (så lag kan kobles sammen), mot klokka.
+function rrPts(w, d, r, cx = 0, cy = 0, k = 6) {
+  r = Math.max(0.05, Math.min(r, w / 2 - 0.01, d / 2 - 0.01));
+  const pts = [], C = [[w / 2 - r, d / 2 - r, 0], [-w / 2 + r, d / 2 - r, 90], [-w / 2 + r, -d / 2 + r, 180], [w / 2 - r, -d / 2 + r, 270]];
+  for (const [x, y, a0] of C) for (let i = 0; i <= k; i++) {
+    const a = (a0 + 90 * i / k) * Math.PI / 180;
+    pts.push(new THREE.Vector2(cx + x + r * Math.cos(a), cy + y + r * Math.sin(a)));
+  }
+  return pts;
+}
+/* Lukket «loft»: ytre lag (og eventuelt indre lag for et hull), hvert lag { z, pts }. Gir vanntett geometri. */
+function loft(outer, inner = null) {
+  const pos = [], idx = [];
+  const ring = L => { const s = pos.length / 3; for (const p of L.pts) pos.push(p.x, p.y, L.z); return s; };
+  const oS = outer.map(ring), iS = inner ? inner.map(ring) : null, n = outer[0].pts.length;
+  for (let l = 0; l + 1 < outer.length; l++) for (let i = 0; i < n; i++) {
+    const a = oS[l] + i, b = oS[l] + (i + 1) % n, c = oS[l + 1] + (i + 1) % n, d = oS[l + 1] + i;
+    idx.push(a, b, c, a, c, d);
+  }
+  if (inner) { const m = inner[0].pts.length; for (let l = 0; l + 1 < inner.length; l++) for (let i = 0; i < m; i++) {
+    const a = iS[l] + i, b = iS[l] + (i + 1) % m, c = iS[l + 1] + (i + 1) % m, d = iS[l + 1] + i;
+    idx.push(a, c, b, a, d, c);
+  } }
+  const cap = (oi, ii, up) => {
+    const O = outer[oi].pts, I = ii === null ? null : inner[ii].pts;
+    const faces = THREE.ShapeUtils.triangulateShape(O, I ? [I] : []);
+    const map = j => j < O.length ? oS[oi] + j : iS[ii] + (j - O.length);
+    const all = I ? O.concat(I) : O;
+    for (const [a, b, c] of faces) {
+      const ccw = (all[b].x - all[a].x) * (all[c].y - all[a].y) - (all[b].y - all[a].y) * (all[c].x - all[a].x) > 0;
+      if (ccw === up) idx.push(map(a), map(b), map(c)); else idx.push(map(a), map(c), map(b));
+    }
+  };
+  cap(0, inner ? 0 : null, false);
+  cap(outer.length - 1, inner ? inner.length - 1 : null, true);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+/* Massiv loft med loddrette hull gjennom hele høyden (brukes til magnethull i Gridfinity-føtter). */
+function loftHoles(outer, holes) {
+  const pos = [], idx = [], z0 = outer[0].z, z1 = outer[outer.length - 1].z;
+  const add = (pts, z) => { const s = pos.length / 3; for (const p of pts) pos.push(p.x, p.y, z); return s; };
+  const oS = outer.map(L => add(L.pts, L.z)), n = outer[0].pts.length;
+  for (let l = 0; l + 1 < outer.length; l++) for (let i = 0; i < n; i++) {
+    const a = oS[l] + i, b = oS[l] + (i + 1) % n, c = oS[l + 1] + (i + 1) % n, d = oS[l + 1] + i;
+    idx.push(a, b, c, a, c, d);
+  }
+  const hB = holes.map(h => add(h, z0)), hT = holes.map(h => add(h, z1));
+  holes.forEach((h, k) => { const m = h.length; for (let i = 0; i < m; i++) {
+    const a = hB[k] + i, b = hB[k] + (i + 1) % m, c = hT[k] + (i + 1) % m, d = hT[k] + i;
+    idx.push(a, c, b, a, d, c);
+  } });
+  const cap = (oi, starts, up) => {
+    const O = outer[oi].pts, faces = THREE.ShapeUtils.triangulateShape(O, holes), all = O.concat(...holes);
+    const map = j => { if (j < O.length) return oS[oi] + j; j -= O.length; for (let k = 0; k < holes.length; k++) { if (j < holes[k].length) return starts[k] + j; j -= holes[k].length; } };
+    for (const [a, b, c] of faces) {
+      const ccw = (all[b].x - all[a].x) * (all[c].y - all[a].y) - (all[b].y - all[a].y) * (all[c].x - all[a].x) > 0;
+      if (ccw === up) idx.push(map(a), map(b), map(c)); else idx.push(map(a), map(c), map(b));
+    }
+  };
+  cap(0, hB, false); cap(outer.length - 1, hT, true);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const circPts = (r, cx, cy, n = 24) => { const p = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; p.push(new THREE.Vector2(cx + r * Math.cos(a), cy + r * Math.sin(a))); } return p; };
+const gfFoot = (cx, cy, mag = false, low = false) => {
+  const S = GF.pitch - GF.clear, L = (inset, z) => ({ z, pts: rrPts(S - 2 * inset, S - 2 * inset, GF.r - inset, cx, cy) });
+  const holes = () => [[-13, -13], [13, -13], [13, 13], [-13, 13]].map(([x, y]) => circPts(3.25, cx + x, cy + y));
+  if (low) {
+    // Senket bunn: rommet går ned i foten, med 1,2 mm vegger. Bunnen er 1 mm (3 mm med magnethull).
+    if (!mag) return [loft([L(2.95, 0), L(2.15, 0.8), L(2.15, 1)]),
+      loft([L(2.15, 0.99), L(2.15, 2.6), L(0, 4.75)], [L(3.35, 0.99), L(3.35, 2.6), L(1.2, 4.75)])];
+    return [loftHoles([L(2.95, 0), L(2.15, 0.8), L(2.15, 2.4)], holes()), loft([L(2.15, 2.39), L(2.15, 2.6), L(1.75, 3)]),
+      loft([L(1.75, 2.99), L(0, 4.75)], [L(2.95, 2.99), L(1.2, 4.75)])];
+  }
+  if (!mag) return [loft([L(2.95, 0), L(2.15, 0.8), L(2.15, 2.6), L(0, 4.75)])];
+  // magnethull 6,5 × 2,4 mm i hvert hjørne av foten (for 6 × 2 mm magneter)
+  return [loftHoles([L(2.95, 0), L(2.15, 0.8), L(2.15, 2.4)], holes()), loft([L(2.15, 2.4 - 0.01), L(2.15, 2.6), L(0, 4.75)])];
+};
+
+Object.assign(TEMPLATES, {
+  gfbin: {
+    name: 'Gridfinity-boks', group: 'gf', params: [
+      { k: 'x', label: 'Bredde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 2 },
+      { k: 'y', label: 'Dybde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 1 },
+      { k: 'u', label: 'Høyde (enheter à 7 mm)', min: 2, max: 20, step: 1, def: 6 },
+      { k: 'dx', label: 'Rom på bredden', min: 1, max: 8, step: 1, def: 2 },
+      { k: 'dy', label: 'Rom i dybden', min: 1, max: 8, step: 1, def: 1 },
+      { k: 'lip', label: 'Stablekant på toppen', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'label', label: 'Etikettkant bak', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei' },
+      { k: 'mag', label: 'Magnethull i bunnen', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja (6 × 2 mm magneter)']], def: 'nei' },
+      { k: 'base', label: 'Bunn inni boksen', type: 'sel', opts: [['lav', 'Senket (mer plass inni)'], ['standard', 'Standard (flat bunn over foten)']], def: 'lav' },
+    ],
+    note: 'Passer i alle Gridfinity-bunnplater. Gridfinity er en åpen standard (MIT-lisens) av Zack Freedman.',
+    build(p) {
+      const X = Math.round(p.x), Y = Math.round(p.y), W = GF.pitch * X - GF.clear, D = GF.pitch * Y - GF.clear;
+      const H = GF.unitH * Math.round(p.u), w = GF.wall, z0 = 4.75, floor = 1.2, low = p.base !== 'standard', fz = low ? (p.mag === 'ja' ? 3 : 1) : z0 + floor;
+      const out = [];
+      for (let i = 0; i < X; i++) for (let j = 0; j < Y; j++) for (const g of gfFoot(GF.pitch * (i - (X - 1) / 2), GF.pitch * (j - (Y - 1) / 2), p.mag === 'ja', low)) out.push([g]);
+      const plate = G.rrect(W, D, GF.r);
+      // Med senket bunn har platen over føttene et hull over hver rute, så rommet går ned i foten
+      if (low) for (let i = 0; i < X; i++) for (let j = 0; j < Y; j++) plate.holes.push(G.rrect(GF.pitch - GF.clear - 2.4, GF.pitch - GF.clear - 2.4, GF.r - 1.2, GF.pitch * (i - (X - 1) / 2), GF.pitch * (j - (Y - 1) / 2)));
+      out.push([G.ext(plate, floor, z0 - 0.01)]);
+      const walls = G.rrect(W, D, GF.r); walls.holes.push(G.rrect(W - 2 * w, D - 2 * w, GF.r - w));
+      out.push([G.ext(walls, H - z0, z0 - 0.01)]);
+      if (p.lip === 'ja') {
+        const O = z => ({ z, pts: rrPts(W, D, GF.r) }), I = (inset, z) => ({ z, pts: rrPts(W - 2 * inset, D - 2 * inset, GF.r - inset) });
+        const zs = [H - 0.01, H + 1.4, H + 3.3, H + 5.1, H + 5.5];
+        out.push([loft(zs.map(O), [I(w, zs[0]), I(2.6, zs[1]), I(0.7, zs[2]), I(0.7, zs[3]), I(0.3, zs[4])])]);
+      }
+      const ih = H - fz - 0.5;
+      for (let i = 1; i < Math.round(p.dx); i++) {
+        const x = -W / 2 + w + (W - 2 * w) * i / Math.round(p.dx);
+        out.push([new THREE.BoxGeometry(w, D - 2 * w + 0.02, ih).translate(x, 0, fz + ih / 2 - 0.01)]);
+      }
+      for (let j = 1; j < Math.round(p.dy); j++) {
+        const y = -D / 2 + w + (D - 2 * w) * j / Math.round(p.dy);
+        out.push([new THREE.BoxGeometry(W - 2 * w + 0.02, w, ih).translate(0, y, fz + ih / 2 - 0.01)]);
+      }
+      if (p.label === 'ja') {
+        const t = Math.min(12, D / 3), s = new THREE.Shape(), top = H - 0.5;
+        s.moveTo(0.01, top); s.lineTo(-t, top); s.lineTo(0.01, top - t); s.closePath();
+        out.push([G.side(s, W - 2 * w + 0.02).rotateZ(Math.PI / 2).translate(0, D / 2 - w, 0)]);
+      }
+      return out;
+    },
+  },
+  gfbase: {
+    name: 'Gridfinity-bunnplate', group: 'gf', params: [
+      { k: 'x', label: 'Bredde (ruter à 42 mm)', min: 1, max: 10, step: 1, def: 4 },
+      { k: 'y', label: 'Dybde (ruter à 42 mm)', min: 1, max: 10, step: 1, def: 3 },
+    ],
+    note: 'Bunnplaten legges i skuffen, og boksene klikkes ned i rutene. Store plater deles opp etter skriverens størrelse.',
+    build(p) {
+      const X = Math.round(p.x), Y = Math.round(p.y), P = GF.pitch, out = [];
+      for (let i = 0; i < X; i++) for (let j = 0; j < Y; j++) {
+        const cx = P * (i - (X - 1) / 2), cy = P * (j - (Y - 1) / 2);
+        const O = z => ({ z, pts: rrPts(P, P, 0.05, cx, cy) }), I = (inset, z) => ({ z, pts: rrPts(P - 2 * inset, P - 2 * inset, 4 - inset, cx, cy) });
+        const zs = [0, 0.7, 2.5, 4.65];
+        out.push([loft(zs.map(O), [I(2.85, 0), I(2.15, 0.7), I(2.15, 2.5), I(0.05, 4.65)])]);
+      }
+      return out;
+    },
+  },
+});
+/* ================= VERKTØYOMRISS FRA BILDE (A4-arket er målestokken) =================
+   Kunden tar et bilde rett ovenfra av verktøyet liggende på et A4-ark (helst på mørkt underlag).
+   Vi finner arket, retter opp perspektivet til 210 × 297 mm, finner verktøyet og tegner omrisset i mm. */
+const TRACE = { res: 3, margin: 5, sens: 5 }; // px per mm i det rettede bildet, kant på arket som ignoreres (mm), følsomhet 1–10
+const traceBrush = { mode: null, r: 2 };    // manuell retting: 'add' | 'del', penselradius i mm
+const TR = { a4: null, plate: null };       // sporede bilder: A4-ark og baseplate
+const toolPolyCache = new Map();
+function homography(src, dst) {            // 4 punktpar: src(x,y) -> dst(u,v)
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  const h = b.map((v, i) => v / A[i][i]);
+  return (x, y) => { const w = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; };
+}
+function otsu(vals) {
+  const hist = new Array(256).fill(0); let n = 0, sum = 0;
+  for (const v of vals) { hist[v]++; n++; sum += v; }
+  let sb = 0, wb = 0, best = 0, t = 128;
+  for (let i = 0; i < 256; i++) {
+    wb += hist[i]; if (!wb) continue; const wf = n - wb; if (!wf) break;
+    sb += i * hist[i]; const mb = sb / wb, mf = (sum - sb) / wf, v = wb * wf * (mb - mf) ** 2;
+    if (v > best) { best = v; t = i; }
+  }
+  return t;
+}
+function largestBlob(m, W, H) {
+  const lab = new Int32Array(W * H), q = new Int32Array(W * H); let best = 0, bestN = 0, id = 0;
+  for (let s = 0; s < W * H; s++) {
+    if (!m[s] || lab[s]) continue;
+    id++; let h = 0, t = 0, n = 0; q[t++] = s; lab[s] = id;
+    while (h < t) {
+      const i = q[h++], x = i % W; n++;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && m[j] && !lab[j]) { lab[j] = id; q[t++] = j; }
+    }
+    if (n > bestN) { bestN = n; best = id; }
+  }
+  const out = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) out[i] = lab[i] === best ? 1 : 0;
+  return { mask: out, n: bestN };
+}
+function fillHoles(m, W, H) {               // alt som ikke nås fra kanten via bakgrunn, regnes som del av figuren
+  const seen = new Uint8Array(W * H), q = new Int32Array(W * H); let h = 0, t = 0;
+  const push = i => { if (!m[i] && !seen[i]) { seen[i] = 1; q[t++] = i; } };
+  for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
+  for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+  while (h < t) { const i = q[h++], x = i % W; if (x > 0) push(i - 1); if (x < W - 1) push(i + 1); if (i >= W) push(i - W); if (i < W * (H - 1)) push(i + W); }
+  const out = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) out[i] = seen[i] ? 0 : 1;
+  return out;
+}
+function grow(m, W, H, r, on = 1) {         // utvid (on=1) eller krymp (on=0) med r piksler, omtrent rundt
+  let a = m;
+  for (let k = 0; k < r; k++) {
+    const b = a.slice(), diag = k % 2 === 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (a[i] === on) continue;
+      if ((x > 0 && a[i - 1] === on) || (x < W - 1 && a[i + 1] === on) || (y > 0 && a[i - W] === on) || (y < H - 1 && a[i + W] === on) ||
+        (diag && ((x > 0 && y > 0 && a[i - W - 1] === on) || (x < W - 1 && y > 0 && a[i - W + 1] === on) || (x > 0 && y < H - 1 && a[i + W - 1] === on) || (x < W - 1 && y < H - 1 && a[i + W + 1] === on)))) b[i] = on;
+    }
+    a = b;
+  }
+  return a;
+}
+function traceContour(m, W, H) {            // ytre kant (Moore-nabosporing), punkter i piksler
+  let s = -1; for (let i = 0; i < W * H; i++) if (m[i]) { s = i; break; }
+  if (s < 0) return [];
+  const dx = [1, 1, 0, -1, -1, -1, 0, 1], dy = [0, 1, 1, 1, 0, -1, -1, -1];
+  const on = (x, y) => x >= 0 && y >= 0 && x < W && y < H && m[y * W + x];
+  const sx = s % W, sy = (s / W) | 0, pts = [[sx, sy]];
+  let x = sx, y = sy, d = 0, first = -1;
+  for (let g = 0; g < W * H * 2; g++) {
+    let nd = -1;
+    for (let k = 0; k < 8; k++) { const c = (d + 6 + k) % 8; if (on(x + dx[c], y + dy[c])) { nd = c; break; } }
+    if (nd < 0) break;
+    if (x === sx && y === sy && g > 0 && nd === first) break;
+    if (first < 0) first = nd;
+    x += dx[nd]; y += dy[nd]; d = nd;
+    if (!(x === sx && y === sy)) pts.push([x, y]);
+  }
+  return pts;
+}
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1;
+    const [ax, ay] = pts[a], [bx, by] = pts[b], L = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / L; if (d > md) { md = d; mi = i; } }
+    if (md > eps && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+// Les bildet (nedskalert til høyst 1400 px) til gråtoner, metning og farger
+function readPhoto(img) {
+  const k = Math.min(1, 1400 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const w = Math.round((img.naturalWidth || img.width) * k), h = Math.round((img.naturalHeight || img.height) * k);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0, w, h);
+  const px = cx.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h), sat = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+    gray[i] = (r * 0.299 + g * 0.587 + b * 0.114) | 0; sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  return { w, h, px, gray, sat };
+}
+// A4-arket: den største lyse, fargeløse flaten. Gir hjørnene [TL, TR, BR, BL] i bildet.
+function findPaper(ph) {
+  const { w, h, gray, sat } = ph, tp = otsu(gray), paper = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) paper[i] = gray[i] > tp && sat[i] < 70 ? 1 : 0;
+  const pb = largestBlob(paper, w, h);
+  if (pb.n < w * h * 0.12) throw new Error('Fant ikke A4-arket. Ta bildet rett ovenfra med hele arket synlig, gjerne på et mørkt bord. Du kan også trykke «Juster hjørnene» og dra dem på plass selv.');
+  let c = [[0, 0, Infinity], [0, 0, -Infinity], [0, 0, -Infinity], [0, 0, Infinity]]; // TL(min x+y), BR(max x+y), TR(max x−y), BL(min x−y)
+  for (let i = 0; i < w * h; i++) if (pb.mask[i]) {
+    const x = i % w, y = (i / w) | 0, s = x + y, d = x - y;
+    if (s < c[0][2]) c[0] = [x, y, s]; if (s > c[1][2]) c[1] = [x, y, s];
+    if (d > c[2][2]) c[2] = [x, y, d]; if (d < c[3][2]) c[3] = [x, y, d];
+  }
+  return [c[0], c[2], c[1], c[3]].map(p => [p[0], p[1]]);
+}
+// Sorter fire punkter med klokka, med start øverst til venstre
+function orderCorners(C) {
+  const mx = C.reduce((a, p) => a + p[0], 0) / 4, my = C.reduce((a, p) => a + p[1], 0) / 4;
+  const s = C.map(p => p.slice()).sort((a, b) => Math.atan2(a[1] - my, a[0] - mx) - Math.atan2(b[1] - my, b[0] - mx));
+  let k = 0; for (let i = 1; i < 4; i++) if (s[i][0] + s[i][1] < s[k][0] + s[k][1]) k = i;
+  return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
+}
+// Hjørner + mål på flaten (mm). Baseplate: X × Y ruter à 42 mm, lengste side følger lengste side i bildet.
+function photoFrame(kind, C, X, Y) {
+  C = orderCorners(C);
+  const side = (a, b) => Math.hypot(C[b][0] - C[a][0], C[b][1] - C[a][1]), wide = side(0, 1) + side(3, 2) > side(0, 3) + side(1, 2);
+  if (kind === 'plate') {
+    if (X !== Y && wide !== X > Y) C = [C[3], C[0], C[1], C[2]];
+    return { C, PW: X * GF.pitch, PH: Y * GF.pitch };
+  }
+  const ratio = Math.max(side(0, 1), side(0, 3)) / Math.max(1, Math.min(side(0, 1), side(0, 3)));
+  if (ratio < 1.15 || ratio > 1.75) throw new Error('Arket ble ikke funnet helt. Pass på at hele A4-arket er med i bildet og at det ikke er dekket av verktøyet i et hjørne, eller trykk «Juster hjørnene».');
+  return { C, PW: wide ? 297 : 210, PH: wide ? 210 : 297 };
+}
+// Finn flaten og verktøyene i bildet. Gir masken i det rettede bildet (TRACE.res px per mm).
+// opt: { kind: 'a4' | 'plate', corners, X, Y, photo }
+function traceToolImage(img, opt = {}) {
+  const kind = opt.kind || 'a4', ph = opt.photo || readPhoto(img), { w, h, px, gray, sat } = ph, R = TRACE.res;
+  const C0 = opt.corners || (kind === 'plate' ? [[w * 0.12, h * 0.12], [w * 0.88, h * 0.12], [w * 0.88, h * 0.88], [w * 0.12, h * 0.88]] : findPaper(ph));
+  const { C, PW, PH } = photoFrame(kind, C0, opt.X, opt.Y), W = Math.round(PW * R), H = Math.round(PH * R);
+  const map = homography([[0, 0], [PW, 0], [PW, PH], [0, PH]], C);
+  // Rett opp til mm-rutenett
+  const rg = new Uint8Array(W * H), rs = new Uint8Array(W * H), rgb = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, [u, v] = map((x + 0.5) / R, (y + 0.5) / R), j = Math.min(h - 1, Math.max(0, v | 0)) * w + Math.min(w - 1, Math.max(0, u | 0));
+    rg[i] = gray[j]; rs[i] = sat[j];
+    rgb[i * 4] = px[j * 4]; rgb[i * 4 + 1] = px[j * 4 + 1]; rgb[i * 4 + 2] = px[j * 4 + 2]; rgb[i * 4 + 3] = 255;
+  }
+  const tr = { W, H, kind, X: opt.X, Y: opt.Y, corners: C, photo: ph, gray: rg, src: { gray: rg, sat: rs, rgb }, sens: TRACE.sens };
+  if (kind === 'a4') { tr.src.bg = paperMap(rg, W, H); tr.src.satPaper = paperSat(rs, W, H); }
+  segment(tr);
+  if (!tr.count && !opt.corners && kind === 'a4') throw new Error('Fant ikke verktøyet på arket. Legg det på arket med litt avstand til kanten, og ta bildet i jevnt lys uten sterke skygger.');
+  return tr;
+}
+const segment = tr => tr.kind === 'plate' ? segmentPlate(tr) : segmentTools(tr);
+// Arkets lysstyrke der den er (skygger og ujevnt lys): 90-persentil i ruter på 8 mm, median over naboruter, glattet ut
+function paperMap(g, W, H) {
+  const cs = 8 * TRACE.res, cw = Math.ceil(W / cs), ch = Math.ceil(H / cs), cell = new Float32Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    const v = [];
+    for (let y = cy * cs; y < Math.min(H, cy * cs + cs); y += 2) for (let x = cx * cs; x < Math.min(W, cx * cs + cs); x += 2) v.push(g[y * W + x]);
+    v.sort((a, b) => a - b); cell[cy * cw + cx] = v[Math.floor(v.length * 0.9)];
+  }
+  const med = new Float32Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    const v = [];
+    for (let y = Math.max(0, cy - 3); y <= Math.min(ch - 1, cy + 3); y++) for (let x = Math.max(0, cx - 3); x <= Math.min(cw - 1, cx + 3); x++) v.push(cell[y * cw + x]);
+    v.sort((a, b) => a - b); med[cy * cw + cx] = v[Math.floor(v.length / 2)];
+  }
+  const bg = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const fy = Math.min(ch - 1.001, Math.max(0, (y + 0.5) / cs - 0.5)), y0 = fy | 0, ty = fy - y0, y1 = Math.min(ch - 1, y0 + 1);
+    for (let x = 0; x < W; x++) {
+      const fx = Math.min(cw - 1.001, Math.max(0, (x + 0.5) / cs - 0.5)), x0 = fx | 0, tx = fx - x0, x1 = Math.min(cw - 1, x0 + 1);
+      const a = med[y0 * cw + x0] * (1 - tx) + med[y0 * cw + x1] * tx, b = med[y1 * cw + x0] * (1 - tx) + med[y1 * cw + x1] * tx;
+      bg[y * W + x] = Math.max(25, a * (1 - ty) + b * ty);
+    }
+  }
+  return bg;
+}
+function paperSat(s, W, H) { const v = []; for (let i = 0; i < W * H; i += 7) v.push(s[i]); v.sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; }
+// Sammenhengende områder (8 naboer). Gir etiketter og størrelse per område.
+function labelBlobs(m, W, H) {
+  const lab = new Int32Array(W * H), q = new Int32Array(W * H), sizes = [0];
+  for (let s = 0; s < W * H; s++) {
+    if (!m[s] || lab[s]) continue;
+    const id = sizes.length; let h = 0, t = 0; q[t++] = s; lab[s] = id;
+    while (h < t) {
+      const i = q[h++], x = i % W, y = (i / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const j = Y * W + X; if (m[j] && !lab[j]) { lab[j] = id; q[t++] = j; }
+      }
+    }
+    sizes.push(t);
+  }
+  return { lab, sizes };
+}
+// Finn alle verktøy på det rettede arket. tr.sens 1–10 (5 = normal, høyere tar med svakere kontrast).
+function segmentTools(tr) {
+  const { W, H, src } = tr, R = TRACE.res, { gray, sat, bg, satPaper } = src;
+  const f = Math.pow(1.3, 5 - tr.sens), tD = 0.2 * f, tS = 40 * f, tE = 0.07 * f;
+  const n = new Float32Array(W * H); for (let i = 0; i < W * H; i++) n[i] = gray[i] / bg[i];
+  const b = new Float32Array(W * H);                 // litt utglatting før kantene
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x; b[i] = (n[i - W - 1] + n[i - W] + n[i - W + 1] + n[i - 1] + n[i] + n[i + 1] + n[i + W - 1] + n[i + W] + n[i + W + 1]) / 9;
+  }
+  const mg = TRACE.margin * R; let m = new Uint8Array(W * H);
+  for (let y = mg; y < H - mg; y++) for (let x = mg; x < W - mg; x++) {
+    const i = y * W + x;
+    const gx = (b[i - W + 1] + 2 * b[i + 1] + b[i + W + 1] - b[i - W - 1] - 2 * b[i - 1] - b[i + W - 1]) / 4;
+    const gy = (b[i + W - 1] + 2 * b[i + W] + b[i + W + 1] - b[i - W - 1] - 2 * b[i - W] - b[i - W + 1]) / 4;
+    m[i] = 1 - n[i] > tD || sat[i] - satPaper > tS || n[i] > 1.12 + 0.1 * f || Math.hypot(gx, gy) > tE ? 1 : 0;
+  }
+  finishMask(tr, m);
+}
+function finishMask(tr, m) {
+  const { W, H } = tr, R = TRACE.res;
+  m = grow(grow(m, W, H, 9, 1), W, H, 9, 0);         // lukk kantlinjene (ca. 3 mm) så blanke flater blir omsluttet
+  m = fillHoles(m, W, H);                            // fyll innsiden av omrissene
+  m = grow(grow(m, W, H, 2, 0), W, H, 2, 1);         // fjern støy og tynne streker
+  const { lab, sizes } = labelBlobs(m, W, H), minN = 40 * R * R; let count = 0;
+  for (let i = 0; i < W * H; i++) m[i] = lab[i] && sizes[lab[i]] >= minN ? 1 : 0;
+  for (let k = 1; k < sizes.length; k++) if (sizes[k] >= minN) count++;
+  if (m.reduce((a, v) => a + v, 0) > W * H * 0.85) count = 0;
+  tr.auto = m; tr.count = count;
+  if (!tr.add || tr.add.length !== W * H) { tr.add = new Uint8Array(W * H); tr.del = new Uint8Array(W * H); }
+  applyEdits(tr);
+}
+// Verktøy på en Gridfinity-baseplate: rutenettet (42 mm) er kjent, så kantene og skråflatene langs linjene
+// regnes som plate. Inne i rutene sammenlignes med rutens egen bunnfarge, langs linjene med både rammen og bunnen.
+function segmentPlate(tr) {
+  const { W, H, src } = tr, R = TRACE.res, P = GF.pitch * R, { rgb } = src;
+  const f = Math.pow(1.3, 5 - tr.sens), tC = 0.2 * f, tE = 0.08 * f, band = Math.round(4.5 * R), mg = 2 * R;
+  const dl = v => { const r = v % P; return Math.min(r, P - r); };
+  const L = new Float32Array(W * H), A = new Float32Array(W * H), B = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = rgb[i * 4], g = rgb[i * 4 + 1], b = rgb[i * 4 + 2], l = r * 0.299 + g * 0.587 + b * 0.114;
+    L[i] = l + 1; A[i] = (r - l) / (l + 40); B[i] = (b - l) / (l + 40);
+  }
+  const med = a => { a.sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
+  // Rammens farge (langs linjene) og bunnfargen i hver rute
+  const fr = [[], [], []];
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (Math.min(dl(x), dl(y)) < 1.5 * R) { const i = y * W + x; fr[0].push(L[i]); fr[1].push(A[i]); fr[2].push(B[i]); }
+  const frame = fr.map(med), NX = Math.round(W / P), NY = Math.round(H / P), cell = [];
+  for (let cy = 0; cy < NY; cy++) for (let cx = 0; cx < NX; cx++) {
+    const v = [[], [], []];
+    for (let y = cy * P + band + 2 * R; y < (cy + 1) * P - band - 2 * R; y += 2) for (let x = cx * P + band + 2 * R; x < (cx + 1) * P - band - 2 * R; x += 2) { const i = y * W + x; v[0].push(L[i]); v[1].push(A[i]); v[2].push(B[i]); }
+    cell.push(v.map(med));
+  }
+  const all = [0, 1, 2].map(k => med(cell.map(c => c[k])));
+  for (const c of cell) if (Math.abs(c[0] / all[0] - 1) > 0.3 || Math.hypot(c[1] - all[1], c[2] - all[2]) > 0.08) c.splice(0, 3, ...all);
+  const dist = (i, ref, wl) => Math.hypot((L[i] / ref[0] - 1) * wl, (A[i] - ref[1]) * 3, (B[i] - ref[2]) * 3);
+  const n = new Float32Array(W * H), b = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, c = cell[Math.min(NY - 1, (y / P) | 0) * NX + Math.min(NX - 1, (x / P) | 0)]; n[i] = L[i] / c[0]; }
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x; b[i] = (n[i - W - 1] + n[i - W] + n[i - W + 1] + n[i - 1] + n[i] + n[i + 1] + n[i + W - 1] + n[i + W] + n[i + W + 1]) / 9;
+  }
+  let m = new Uint8Array(W * H);
+  for (let y = mg; y < H - mg; y++) for (let x = mg; x < W - mg; x++) {
+    const i = y * W + x, ex = dl(x), ey = dl(y), d = Math.min(ex, ey), c = cell[Math.min(NY - 1, (y / P) | 0) * NX + Math.min(NX - 1, (x / P) | 0)];
+    const gx = (b[i - W + 1] + 2 * b[i + 1] + b[i + W + 1] - b[i - W - 1] - 2 * b[i - 1] - b[i + W - 1]) / 4;
+    const gy = (b[i + W - 1] + 2 * b[i + W] + b[i + W + 1] - b[i - W - 1] - 2 * b[i - W] - b[i - W + 1]) / 4;
+    if (d < band) {                            // langs en linje: rammens egne kanter går langs linjen, et verktøy krysser den
+      const across = ex < band && ey >= band ? Math.abs(gy) : ey < band && ex >= band ? Math.abs(gx) : 0;
+      m[i] = Math.min(dist(i, frame, 0.6), dist(i, c, 0.6)) > tC * 1.5 || across > tE * 1.2 ? 1 : 0; continue;
+    }
+    m[i] = dist(i, c, 1) > tC || (d > band + R && Math.hypot(gx, gy) > tE) ? 1 : 0;
+  }
+  finishMask(tr, m);
+}
+function applyEdits(tr) {                            // automatisk funnet + tegnet til − visket ut
+  const { W, H } = tr, m = new Uint8Array(W * H), a = tr.auto || tr.base;
+  for (let i = 0; i < W * H; i++) m[i] = (a[i] || tr.add[i]) && !tr.del[i] ? 1 : 0;
+  tr.mask = m; tr.cache = {};
+  const { sizes } = labelBlobs(m, W, H); tr.parts = sizes.filter((s, k) => k && s >= 25 * TRACE.res * TRACE.res).length;
+}
+// Omriss i mm, med klaring og eventuelt gripespor per verktøy. Flere verktøy beholder plasseringen de hadde på arket.
+function toolOutline(tr, clear, grip, rot) {
+  const key = [clear, grip, rot].join('|');
+  if (tr.cache && tr.cache[key]) return tr.cache[key];
+  const { W, H } = tr, R = TRACE.res;
+  let m = clear > 0 ? grow(tr.mask, W, H, Math.round(clear * R), 1) : tr.mask.slice();
+  m = grow(grow(m, W, H, 2, 1), W, H, 2, 0);         // slå sammen deler som nesten berører hverandre
+  const moments = (pick) => {
+    let n = 0, sx = 0, sy = 0; for (let i = 0; i < W * H; i++) if (pick(i)) { n++; sx += i % W; sy += (i / W) | 0; }
+    const mx = sx / n, my = sy / n; let xx = 0, yy = 0, xy = 0;
+    for (let i = 0; i < W * H; i++) if (pick(i)) { const dx = i % W - mx, dy = ((i / W) | 0) - my; xx += dx * dx; yy += dy * dy; xy += dx * dy; }
+    return { n, mx, my, ang: 0.5 * Math.atan2(2 * xy, xx - yy) };
+  };
+  const all = moments(i => m[i]);
+  if (!all.n) return { pts: [], polys: [], w: 10, h: 10, count: 0 };
+  const plate = tr.kind === 'plate';
+  if (plate) { all.mx = W / 2; all.my = H / 2; }
+  const clip = () => {                       // på baseplaten: hold utsparingene innenfor boksens vegger
+    if (!plate) return; const e = Math.ceil((GF.wall + GF.clear / 2 + 1.5) * R);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < e || y < e || x >= W - e || y >= H - e) m[y * W + x] = 0;
+  };
+  clip();
+  let { lab, sizes } = labelBlobs(m, W, H);
+  if (grip === 'ja') {                       // gripespor på tvers midt på hvert verktøy, så det er lett å ta opp
+    const g = m.slice();
+    for (let k = 1; k < sizes.length; k++) {
+      if (sizes[k] < 30 * R * R) continue;
+      const c = moments(i => lab[i] === k), ux = Math.cos(c.ang), uy = Math.sin(c.ang);
+      let ext = 0; for (let i = 0; i < W * H; i++) if (lab[i] === k) ext = Math.max(ext, Math.abs(-(i % W - c.mx) * uy + (((i / W) | 0) - c.my) * ux));
+      const half = Math.min(10 * R, Math.sqrt(sizes[k]) * 0.25), len = ext + 5 * R;
+      const x0 = Math.max(0, Math.floor(c.mx - len - half)), x1 = Math.min(W - 1, Math.ceil(c.mx + len + half));
+      const y0 = Math.max(0, Math.floor(c.my - len - half)), y1 = Math.min(H - 1, Math.ceil(c.my + len + half));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const a = (x - c.mx) * ux + (y - c.my) * uy, b = -(x - c.mx) * uy + (y - c.my) * ux;
+        if (Math.abs(a) <= half && Math.abs(b) <= len) g[y * W + x] = 1;
+      }
+    }
+    m = g; clip(); ({ lab, sizes } = labelBlobs(m, W, H));
+  }
+  const a = rot === 'ark' || plate ? 0 : all.ang + (rot === '90' ? Math.PI / 2 : 0), ca = Math.cos(a), sa = Math.sin(a);
+  const polys = [];
+  for (let k = 1; k < sizes.length; k++) {
+    if (sizes[k] < 10 * R * R) continue;
+    const one = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) if (lab[i] === k) one[i] = 1;
+    const raw = rdp(traceContour(one, W, H), 0.35 * R);
+    if (raw.length < 3) continue;
+    polys.push(raw.map(([x, y]) => { const X = (x - all.mx) / R, Y = -(y - all.my) / R; return new THREE.Vector2(X * ca - Y * sa, X * sa + Y * ca); }));
+  }
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const pts of polys) for (const p of pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  const ox = plate ? 0 : (minX + maxX) / 2, oy = plate ? 0 : (minY + maxY) / 2; if (!plate) for (const pts of polys) for (const p of pts) { p.x -= ox; p.y -= oy; }
+  const res = { pts: polys[0] || [], polys, w: maxX - minX, h: maxY - minY, count: polys.length };
+  tr.cache = tr.cache || {}; tr.cache[key] = res;
+  return res;
+}
+// Eksempel før kunden har lastet opp: en tang tegnet på et «A4-ark»
+function demoToolTrace() {
+  const R = TRACE.res, W = 210 * R, H = 297 * R, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineCap = 'round'; g.lineJoin = 'round';
+  const P = (x, y) => [x * R, y * R];
+  g.lineWidth = 13 * R; g.beginPath(); g.moveTo(...P(98, 70)); g.lineTo(...P(94, 115)); g.lineTo(...P(82, 215)); g.stroke();
+  g.beginPath(); g.moveTo(...P(112, 70)); g.lineTo(...P(116, 115)); g.lineTo(...P(128, 215)); g.stroke();
+  g.lineWidth = 9 * R; g.beginPath(); g.moveTo(...P(98, 72)); g.lineTo(...P(101, 40)); g.moveTo(...P(112, 72)); g.lineTo(...P(109, 40)); g.stroke();
+  g.beginPath(); g.ellipse(...P(105, 112), 15 * R, 18 * R, 0, 0, Math.PI * 2); g.fill();
+  const d = g.getImageData(0, 0, W, H).data, mask = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) mask[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  const tr = { W, H, auto: mask, demo: true, name: '', add: new Uint8Array(W * H), del: new Uint8Array(W * H) };
+  applyEdits(tr); return tr;
+}
+function demoPlateTrace(X, Y) {           // eksempel på baseplaten: skrutrekker og fastnøkkel
+  const R = TRACE.res, P = GF.pitch, W = X * P * R, H = Y * P * R, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineCap = 'round'; g.scale(R, R);
+  const w = X * P, h = Y * P;
+  g.lineWidth = Math.min(16, h * 0.18); g.beginPath(); g.moveTo(w * 0.12, h * 0.3); g.lineTo(w * 0.45, h * 0.3); g.stroke();
+  g.lineWidth = Math.min(5, h * 0.06); g.beginPath(); g.moveTo(w * 0.45, h * 0.3); g.lineTo(w * 0.85, h * 0.3); g.stroke();
+  g.lineWidth = Math.min(9, h * 0.1); g.beginPath(); g.moveTo(w * 0.18, h * 0.7); g.lineTo(w * 0.78, h * 0.7); g.stroke();
+  g.beginPath(); g.arc(w * 0.82, h * 0.7, Math.min(11, h * 0.13), 0, Math.PI * 2); g.fill();
+  const d = g.getImageData(0, 0, W, H).data, mask = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) mask[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  const tr = { W, H, kind: 'plate', X, Y, auto: mask, demo: true, name: '', add: new Uint8Array(W * H), del: new Uint8Array(W * H) };
+  applyEdits(tr); return tr;
+}
+// Sørg for at baseplate-sporingen passer til valgt antall ruter (spor bildet på nytt ved endring)
+let photoShow = null;                       // forhåndsvisningen i skjemaet, oppdateres når baseplaten endrer størrelse
+function plateTraceFor(X, Y) {
+  let tr = TR.plate;
+  if (tr && tr.X === X && tr.Y === Y) return tr;
+  if (photoShow) setTimeout(photoShow, 0);
+  if (tr && tr.photo) { try { TR.plate = Object.assign(traceToolImage(null, { kind: 'plate', photo: tr.photo, corners: tr.corners, X, Y }), { name: tr.name }); return TR.plate; } catch (e) {} }
+  return TR.plate = demoPlateTrace(X, Y);
+}
+function drawToolPreview(canvas, tr) {
+  const { W, H } = tr, s = Math.min(1, 300 / W), m = tr.mask;
+  canvas.width = Math.round(W * s); canvas.height = Math.round(H * s);
+  const g = canvas.getContext('2d'), id = g.createImageData(W, H), d = id.data, rgb = tr.src && tr.src.rgb;
+  for (let i = 0; i < W * H; i++) {
+    let r = 255, gg = 255, b = 255;
+    if (rgb) { r = rgb[i * 4]; gg = rgb[i * 4 + 1]; b = rgb[i * 4 + 2]; } else if (tr.gray) r = gg = b = tr.gray[i];
+    if (m[i]) {
+      const x = i % W, edge = (x > 0 && !m[i - 1]) || (x < W - 1 && !m[i + 1]) || (i >= W && !m[i - W]) || (i < W * (H - 1) && !m[i + W]);
+      if (edge) { r = 10; gg = 80; b = 220; } else { r = r * 0.55 + 31 * 0.45; gg = gg * 0.55 + 111 * 0.45; b = b * 0.55 + 235 * 0.45; }
+    }
+    d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
+  }
+  const t = document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').putImageData(id, 0, 0);
+  g.imageSmoothingEnabled = true; g.drawImage(t, 0, 0, canvas.width, canvas.height);
+  if (tr.kind === 'plate') {                 // rutenettet, så kunden ser at hjørnene treffer
+    const P = GF.pitch * TRACE.res * s; g.strokeStyle = 'rgba(255,140,0,.85)'; g.lineWidth = 1; g.beginPath();
+    for (let x = 0; x <= canvas.width + 1; x += P) { g.moveTo(x, 0); g.lineTo(x, canvas.height); }
+    for (let y = 0; y <= canvas.height + 1; y += P) { g.moveTo(0, y); g.lineTo(canvas.width, y); }
+    g.stroke();
+  }
+}
+// Hjørnevisning: originalbildet med fire håndtak og rutenettet/arket tegnet inn
+function drawCorners(canvas, ph, C, kind, X, Y) {
+  const s = Math.min(1, 300 / ph.w); canvas.width = Math.round(ph.w * s); canvas.height = Math.round(ph.h * s);
+  const g = canvas.getContext('2d'), id = new ImageData(new Uint8ClampedArray(ph.px), ph.w, ph.h), t = document.createElement('canvas');
+  t.width = ph.w; t.height = ph.h; t.getContext('2d').putImageData(id, 0, 0); g.drawImage(t, 0, 0, canvas.width, canvas.height);
+  let fr; try { fr = photoFrame(kind, C, X, Y); } catch (e) { fr = { C: orderCorners(C), PW: 210, PH: 297 }; }
+  const map = homography([[0, 0], [fr.PW, 0], [fr.PW, fr.PH], [0, fr.PH]], fr.C), step = kind === 'plate' ? GF.pitch : 0;
+  g.strokeStyle = 'rgba(255,140,0,.95)'; g.lineWidth = 1.5; g.beginPath();
+  const line = (a, b) => { for (let k = 0; k <= 20; k++) { const q = map(a[0] + (b[0] - a[0]) * k / 20, a[1] + (b[1] - a[1]) * k / 20); k ? g.lineTo(q[0] * s, q[1] * s) : g.moveTo(q[0] * s, q[1] * s); } };
+  line([0, 0], [fr.PW, 0]); line([fr.PW, 0], [fr.PW, fr.PH]); line([fr.PW, fr.PH], [0, fr.PH]); line([0, fr.PH], [0, 0]);
+  if (step) { for (let x = step; x < fr.PW - 1; x += step) line([x, 0], [x, fr.PH]); for (let y = step; y < fr.PH - 1; y += step) line([0, y], [fr.PW, y]); }
+  g.stroke();
+  for (const [x, y] of C) { g.beginPath(); g.arc(x * s, y * s, 9, 0, Math.PI * 2); g.fillStyle = 'rgba(31,111,235,.35)'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1f6feb'; g.stroke(); }
+}
+/* Felles for innleggsboksene: vanlig Gridfinity-boks med flat bunn, og en massiv blokk oppå med utsparinger */
+function gfInsertBin(p, X, Y, u, holes) {
+  const out = TEMPLATES.gfbin.build({ x: X, y: Y, u, dx: 1, dy: 1, lip: p.lip, label: 'nei', mag: p.mag, base: 'standard' });
+  const W = GF.pitch * X - GF.clear, D = GF.pitch * Y - GF.clear, w = GF.wall, H = GF.unitH * u, fz = 4.75 + 1.2;
+  const blk = () => G.rrect(W - 2 * w + 0.02, D - 2 * w + 0.02, Math.max(0.5, GF.r - w));
+  const top = H - p.depth;
+  out.push([G.ext(blk(), top - fz + 0.01, fz - 0.01)]);
+  const lid = blk(); for (const h of holes) lid.holes.push(h);
+  out.push([G.ext(lid, p.depth, top, 24)]);
+  return out;
+}
+const gfUnitsFor = depth => Math.ceil((depth + 4.75 + 1.2 + 1.5) / GF.unitH);
+const gfFitUnits = mm => Math.max(1, Math.ceil((mm + 2 * GF.wall + GF.clear) / GF.pitch));
+
+Object.assign(TEMPLATES, {
+  gftool: {
+    name: 'Gridfinity verktøyinnlegg (fra bilde)', group: 'gf', params: [
+      { k: 'photo', label: 'Bilde av verktøyet (eller flere) på et A4-ark', type: 'photo', wide: true },
+      { k: 'depth', label: 'Nedfellingsdybde (mm)', min: 3, max: 80, step: 1, def: 15 },
+      { k: 'clear', label: 'Klaring rundt verktøyet (mm)', min: 0, max: 5, step: 0.5, def: 1.5 },
+      { k: 'grip', label: 'Gripespor', type: 'sel', opts: [['ja', 'Ja, på tvers'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'rot', label: 'Retning i boksen', type: 'sel', opts: [['0', 'På langs'], ['90', 'På tvers'], ['ark', 'Som på arket']], def: '0' },
+      { k: 'fit', label: 'Størrelse på boksen', type: 'sel', opts: [['auto', 'Minste som passer'], ['egen', 'Velg selv']], def: 'auto' },
+      { k: 'x', label: 'Bredde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 2, show: p => p.fit === 'egen' },
+      { k: 'y', label: 'Dybde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 2, show: p => p.fit === 'egen' },
+      { k: 'u', label: 'Høyde (enheter à 7 mm)', min: 2, max: 20, step: 1, def: 3 },
+      { k: 'margin', label: 'Minste kant rundt (mm)', min: 2, max: 30, step: 1, def: 4 },
+      { k: 'lip', label: 'Stablekant på toppen', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'mag', label: 'Magnethull i bunnen', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja (6 × 2 mm magneter)']], def: 'nei' },
+    ],
+    note: 'Legg ett eller flere verktøy på et hvitt A4-ark, gjerne på et mørkt bord, med minst 1 cm mellom dem og fra kanten. Ta bildet rett ovenfra med hele arket synlig, i jevnt lys. Arket brukes som målestokk, og flere verktøy beholder plasseringen de har på arket. Mangler noe av verktøyet (f.eks. blanke metalldeler), kan du skru opp følsomheten eller tegne det til i forhåndsvisningen.',
+    build(p) {
+      if (!TR.a4) TR.a4 = demoToolTrace();
+      const o = toolOutline(TR.a4, +p.clear, p.grip, p.rot);
+      const need = (a) => a + 2 * Math.max(2, +p.margin);
+      let X = gfFitUnits(need(o.w)), Y = gfFitUnits(need(o.h));
+      if (p.fit === 'egen') { X = Math.max(X, Math.round(p.x)); Y = Math.max(Y, Math.round(p.y)); }
+      const u = Math.max(Math.round(p.u), gfUnitsFor(+p.depth));
+      state.gfAuto = { X, Y, u };
+      return gfInsertBin(p, X, Y, u, o.polys.map(pts => G.poly(pts)));
+    },
+  },
+  gfplate: {
+    name: 'Gridfinity innlegg fra bilde på baseplate', group: 'gf', params: [
+      { k: 'x', label: 'Baseplaten: bredde (ruter à 42 mm)', min: 1, max: 7, step: 1, def: 3 },
+      { k: 'y', label: 'Baseplaten: dybde (ruter à 42 mm)', min: 1, max: 7, step: 1, def: 2 },
+      { k: 'photo', label: 'Bilde av verktøyene liggende på baseplaten', type: 'photo', kind: 'plate', wide: true },
+      { k: 'depth', label: 'Nedfellingsdybde (mm)', min: 3, max: 80, step: 1, def: 15 },
+      { k: 'clear', label: 'Klaring rundt verktøyene (mm)', min: 0, max: 5, step: 0.5, def: 1.5 },
+      { k: 'grip', label: 'Gripespor', type: 'sel', opts: [['ja', 'Ja, på tvers av hvert verktøy'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'u', label: 'Høyde (enheter à 7 mm)', min: 2, max: 20, step: 1, def: 3 },
+      { k: 'lip', label: 'Stablekant på toppen', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'mag', label: 'Magnethull i bunnen', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja (6 × 2 mm magneter)']], def: 'nei' },
+    ],
+    note: 'Legg verktøyene på Gridfinity-baseplaten akkurat der du vil ha dem, og ta bildet rett ovenfra med hele platen synlig. Velg hvor mange ruter platen har, og dra hjørnene på bildet til platens hjørner. Rutenettet brukes som målestokk, og du får én boks som dekker platen med verktøyene på samme plass. Hold verktøyene ca. 3 mm fra ytterkanten.',
+    build(p) {
+      const X = Math.round(p.x), Y = Math.round(p.y), tr = plateTraceFor(X, Y);
+      const o = toolOutline(tr, +p.clear, p.grip, 'ark');
+      const u = Math.max(Math.round(p.u), gfUnitsFor(+p.depth));
+      state.gfAuto = { X, Y, u };
+      return gfInsertBin(p, X, Y, u, o.polys.map(pts => G.poly(pts)));
+    },
+  },
+  gfholes: {
+    name: 'Gridfinity holder med hull', group: 'gf', params: [
+      { k: 'shape', label: 'Hullform', type: 'sel', opts: [['hex', 'Sekskant (bits)'], ['rund', 'Rund (penner, drill, skrutrekkere)']], def: 'hex' },
+      { k: 'size', label: 'Hullstørrelse (mm, Ø eller over flatene)', min: 2, max: 60, step: 0.1, def: 6.6 },
+      { k: 'gap', label: 'Avstand mellom hullene (mm)', min: 1, max: 30, step: 0.5, def: 3 },
+      { k: 'depth', label: 'Hulldybde (mm)', min: 3, max: 80, step: 1, def: 12 },
+      { k: 'x', label: 'Bredde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 1 },
+      { k: 'y', label: 'Dybde (ruter à 42 mm)', min: 1, max: 8, step: 1, def: 1 },
+      { k: 'u', label: 'Høyde (enheter à 7 mm)', min: 2, max: 20, step: 1, def: 3 },
+      { k: 'lip', label: 'Stablekant på toppen', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'nei' },
+      { k: 'mag', label: 'Magnethull i bunnen', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja (6 × 2 mm magneter)']], def: 'nei' },
+    ],
+    note: '6,6 mm sekskant passer vanlige 1/4"-bits. Hullene fordeles jevnt over hele boksen.',
+    build(p) {
+      const X = Math.round(p.x), Y = Math.round(p.y), u = Math.max(Math.round(p.u), gfUnitsFor(+p.depth));
+      const W = GF.pitch * X - GF.clear - 2 * GF.wall - 3, D = GF.pitch * Y - GF.clear - 2 * GF.wall - 3;
+      const hex = p.shape === 'hex', s = +p.size, cell = (hex ? s * 2 / Math.sqrt(3) : s) + Math.max(1, +p.gap);
+      const nx = Math.max(1, Math.floor((W - (hex ? s * 2 / Math.sqrt(3) : s)) / cell) + 1), ny = Math.max(1, Math.floor((D - s) / (s + Math.max(1, +p.gap))) + 1);
+      const sy = s + Math.max(1, +p.gap), holes = [];
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        const x = (i - (nx - 1) / 2) * cell, y = (j - (ny - 1) / 2) * sy;
+        holes.push(hex ? G.hex(s, x, y) : G.hole(s / 2, x, y));
+      }
+      state.gfAuto = { X, Y, u, n: nx * ny };
+      return gfInsertBin(p, X, Y, u, holes);
+    },
+  },
+});
+
+/* ================= FLERE MALER ================= */
+// Sylinder langs X-aksen (for hengsel): ytre radius R, valgfritt hull r, fra x0 til x1, akse i (y, z).
+function cylX(R, r, x0, x1, y, z) {
+  const s = G.circle(R); if (r) s.holes.push(G.hole(r));
+  return G.ext(s, x1 - x0, 0, 40).rotateY(Math.PI / 2).translate(x0, y, z);
+}
+// Hundebein-form: to sirkler i hver ende og en stav i midten.
+function boneShapeSafe(W) {
+  // enklere og robust: union-kontur beregnet som punktliste
+  const r = W * 0.15, c = r * 0.72, h = r * 0.62, a = W / 2 - r, pts = [];
+  const inside = (x, y) => (Math.abs(x) <= a && Math.abs(y) <= h) || [[a, c], [a, -c], [-a, c], [-a, -c]].some(([cx, cy]) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1e-9);
+  // marsjer rundt konturen ved å sende stråler fra sentrum (formen er stjerneformet sett fra sentrum)
+  for (let i = 0; i < 240; i++) {
+    const t = i / 240 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t);
+    let lo = 0, hi = W;
+    for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; inside(dx * m, dy * m) ? lo = m : hi = m; }
+    pts.push(new THREE.Vector2(dx * lo, dy * lo));
+  }
+  return G.poly(pts);
+}
+// Tannhjul med evolventprofil (trykkvinkel 20°).
+function gearShape(N, m) {
+  const pa = 20 * Math.PI / 180, rp = m * N / 2, ra = rp + m, rf = Math.max(0.5, rp - 1.25 * m), rb = rp * Math.cos(pa);
+  const inv = a => Math.tan(a) - a, tp = Math.PI / (2 * N);
+  const half = r => { const rr = Math.max(r, rb); return tp + inv(pa) - inv(Math.acos(rb / rr)); };
+  const pts = [], P = (r, a) => new THREE.Vector2(r * Math.cos(a), r * Math.sin(a)), K = 8;
+  const r0 = Math.max(rf, rb);
+  for (let i = 0; i < N; i++) {
+    const c = i * 2 * Math.PI / N;
+    if (rf < rb) pts.push(P(rf, c - half(rb)));
+    for (let k = 0; k <= K; k++) { const r = r0 + (ra - r0) * k / K; pts.push(P(r, c - half(r))); }
+    for (let k = K; k >= 0; k--) { const r = r0 + (ra - r0) * k / K; pts.push(P(r, c + half(r))); }
+    if (rf < rb) pts.push(P(rf, c + half(rb)));
+    const next = c + 2 * Math.PI / N, gap0 = c + half(rb), gap1 = next - half(rb);
+    for (let k = 1; k < 4; k++) pts.push(P(rf, gap0 + (gap1 - gap0) * k / 4));
+  }
+  return G.poly(pts);
+}
+function snowflakeParts(S, t, z0 = 0) {
+  const out = [], L = S / 2, w = Math.max(2, S * 0.07);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const arm = new THREE.BoxGeometry(L, w, t).translate(L / 2, 0, z0 + t / 2).rotateZ(a);
+    out.push(arm);
+    for (const [f, len] of [[0.5, 0.32], [0.78, 0.2]]) for (const sg of [-1, 1]) {
+      const b = new THREE.BoxGeometry(L * len, w * 0.8, t).translate(L * len / 2, 0, z0 + t / 2)
+        .rotateZ(sg * Math.PI / 4).translate(L * f, 0, 0).rotateZ(a);
+      out.push(b);
+    }
+  }
+  return out;
+}
+let stlUpload = { geo: null, name: '' };
+function parseSTL(buf) {
+  const dv = new DataView(buf), n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+  const pos = [];
+  if (n && 84 + n * 50 === buf.byteLength) {
+    for (let i = 0; i < n; i++) { const o = 84 + i * 50 + 12; for (let k = 0; k < 9; k++) pos.push(dv.getFloat32(o + k * 4, true)); }
+  } else {
+    const txt = new TextDecoder().decode(buf), re = /vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g;
+    let m; while ((m = re.exec(txt))) pos.push(+m[1], +m[2], +m[3]);
+  }
+  if (pos.length < 9) throw new Error('Fant ingen trekanter i filen');
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals(); g.computeBoundingBox();
+  const b = g.boundingBox;
+  g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+  return g;
+}
+
+Object.assign(TEMPLATES, {
+  pettag: {
+    name: 'Hundetegn', params: [
+      { k: 'form', label: 'Form', type: 'sel', opts: [['bein', 'Hundebein'], ['rund', 'Rund'], ['hjerte', 'Hjerte']], def: 'bein' },
+      { k: 'size', label: 'Størrelse (mm)', min: 25, max: 70, def: 40 },
+      { k: 'name', label: 'Navn', type: 'text', def: 'Bella' },
+      { k: 'phone', label: 'Telefon (valgfritt)', type: 'text', def: '' },
+      { k: 't', label: 'Tykkelse (mm)', min: 2, max: 5, step: 0.5, def: 3 },
+    ],
+    note: 'Hull til ring øverst eller i enden. Velg gjerne PETG, som tåler vær og vind best.',
+    hasText: p => !!(p.name.trim() || p.phone.trim()),
+    build(p) {
+      const S = p.size, t = p.t, out = [];
+      let sh, hx = 0, hy = 0, tw, th, ty = 0;
+      if (p.form === 'bein') { sh = boneShapeSafe(S); hx = -S / 2 + S * 0.15; tw = S * 0.5; th = S * 0.17; }
+      else if (p.form === 'rund') { sh = G.circle(S / 2); hy = S / 2 - 4; tw = S * 0.75; th = S * 0.42; ty = -S * 0.06; }
+      else { sh = heartShape(S); hy = S * 0.27; hx = 0; tw = S * 0.62; th = S * 0.3; ty = -S * 0.04; }
+      if (p.form === 'hjerte') { hx = -S * 0.24; hy = S * 0.25; }
+      sh.holes.push(G.hole(2, hx, hy));
+      out.push([G.ext(sh, t)]);
+      const two = p.phone.trim() && p.name.trim();
+      const n = textGeo(p.name, tw, two ? th * 0.6 : th);
+      if (n) out.push([n.translate(p.form === 'bein' ? S * 0.04 : 0, ty + (two ? th * 0.28 : 0), t - 0.01), 'text']);
+      const ph = textGeo(p.phone, tw, two ? th * 0.32 : th * 0.5);
+      if (ph) out.push([ph.translate(p.form === 'bein' ? S * 0.04 : 0, ty - (two ? th * 0.38 : 0), t - 0.01), 'text']);
+      return out;
+    },
+  },
+  shelf: {
+    name: 'Hylleknekt', params: [
+      { k: 'depth', label: 'Dybde på hylla (mm)', min: 40, max: 250, def: 150 },
+      { k: 'h', label: 'Høyde mot veggen (mm)', min: 40, max: 250, def: 120 },
+      { k: 'width', label: 'Bredde (mm)', min: 10, max: 60, def: 25 },
+      { k: 't', label: 'Godstykkelse (mm)', min: 3, max: 12, step: 0.5, def: 6 },
+      { k: 'screw', label: 'Skruehull', type: 'sel', opts: SCREWS, def: '4.5' },
+    ],
+    note: 'Print gjerne i PETG eller ABS for hyller som skal bære mye. Skru fast med to skruer i veggen og to i hylla.',
+    build(p) {
+      const t = p.t, W = p.width, A = p.depth, B = p.h, hr = +p.screw / 2;
+      const flat = G.rrect(A, W, 2, A / 2, 0), up = G.rrect(B, W, 2, B / 2, 0);
+      for (const f of [0.35, 0.8]) { flat.holes.push(G.hole(hr, A * f, 0)); up.holes.push(G.hole(hr, B * f, 0)); }
+      const out = [[G.ext(flat, t)], [G.ext(up, t).rotateY(-Math.PI / 2).translate(t, 0, 0)]];
+      // skråstag (fagverk) i hele bredden, med utsparing
+      const tri = new THREE.Shape(), a = A * 0.92, b = B * 0.92;
+      tri.moveTo(t - 0.01, t - 0.01); tri.lineTo(a, t - 0.01); tri.lineTo(t - 0.01, b); tri.closePath();
+      const k = 1 - 2.2 * t * (1 / a + 1 / b + 1 / Math.hypot(a, b)) * 1.6;
+      if (k > 0.25) {
+        const cx = (t + a + t) / 3, cz = (t + t + b) / 3, P = (x, z) => new THREE.Vector2(cx + (x - cx) * k, cz + (z - cz) * k);
+        const hole = new THREE.Path([P(t, t), P(t, b), P(a, t)]); hole.closePath(); tri.holes.push(hole);
+      }
+      out.push([G.side(tri, Math.min(W, Math.max(t, W * 0.6)))]);
+      return out;
+    },
+  },
+  phone: {
+    name: 'Mobilholder / stativ', params: [
+      { k: 'dev', label: 'Tykkelse på mobil/nettbrett med deksel (mm)', min: 5, max: 25, step: 0.5, def: 12, wide: true },
+      { k: 'angle', label: 'Vinkel (grader fra bordet)', min: 45, max: 85, def: 65 },
+      { k: 'back', label: 'Høyde på ryggstøtten (mm)', min: 40, max: 200, def: 90 },
+      { k: 'width', label: 'Bredde (mm)', min: 30, max: 200, def: 70 },
+      { k: 'lip', label: 'Høyde på kanten foran (mm)', min: 4, max: 30, def: 10 },
+    ],
+    note: 'Til mobil: bredde ca. 70 mm. Til nettbrett: bredde 120–160 mm og høyere ryggstøtte.',
+    build(p) {
+      const T = 5, al = p.angle * Math.PI / 180, d = new THREE.Vector2(Math.cos(al), Math.sin(al)), nrm = new THREE.Vector2(Math.sin(al), -Math.cos(al));
+      const A = new THREE.Vector2(T + p.dev, T), Bp = A.clone().add(d.clone().multiplyScalar(p.back)), C = Bp.clone().add(nrm.clone().multiplyScalar(T));
+      const Lb = Math.max(C.x + 4, A.x + 20);
+      const s = new THREE.Shape();
+      s.moveTo(0, 0); s.lineTo(Lb, 0); s.lineTo(Lb, T); s.lineTo(C.x, C.y); s.lineTo(Bp.x, Bp.y); s.lineTo(A.x, A.y);
+      s.lineTo(T, T); s.lineTo(T, T + p.lip); s.lineTo(0, T + p.lip); s.closePath();
+      // utsparing under ryggstøtten for å spare plast og gi plass til lader
+      const ins = 5, q0 = new THREE.Vector2(A.x + ins * 2.2, T + ins), q1 = new THREE.Vector2(Lb - ins, T + ins);
+      const q2 = A.clone().add(d.clone().multiplyScalar(p.back * 0.75)).add(nrm.clone().multiplyScalar(T + ins));
+      if (q2.y > q0.y + 8 && q1.x > q0.x + 8) { const h = new THREE.Path([q0, q1, q2]); h.closePath(); s.holes.push(h); }
+      return [[G.side(s, p.width)]];
+    },
+  },
+  pot: {
+    name: 'Plantepotte', params: [
+      { k: 'top', label: 'Ø oppe (mm)', min: 40, max: 250, def: 110 },
+      { k: 'bot', label: 'Ø nede (mm)', min: 30, max: 250, def: 85 },
+      { k: 'h', label: 'Høyde (mm)', min: 30, max: 250, def: 100 },
+      { k: 'wall', label: 'Veggtykkelse (mm)', min: 1.2, max: 5, step: 0.1, def: 2 },
+      { k: 'pat', label: 'Mønster', type: 'sel', opts: [['glatt', 'Glatt'], ['riflet', 'Riflet'], ['sekskant', 'Sekskantet'], ['kant', 'Åttekantet']], def: 'riflet' },
+      { k: 'drain', label: 'Dreneringshull', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'saucer', label: 'Skål under', type: 'sel', opts: [['ja', 'Ja, ved siden av'], ['nei', 'Nei']], def: 'ja' },
+    ],
+    build(p) {
+      const N = p.pat === 'sekskant' ? 6 : p.pat === 'kant' ? 8 : 0, M = 144;
+      const ring = (R, z, inset = 0) => {
+        const pts = [];
+        if (N) for (let i = 0; i < N; i++) { const a = i * 2 * Math.PI / N + Math.PI / N; pts.push(new THREE.Vector2((R - inset / Math.cos(Math.PI / N)) * Math.cos(a), (R - inset / Math.cos(Math.PI / N)) * Math.sin(a))); }
+        else for (let i = 0; i < M; i++) { const a = i * 2 * Math.PI / M, rr = (p.pat === 'riflet' ? R * (1 - 0.035 * (1 + Math.cos(24 * a)) / 2) : R) - inset; pts.push(new THREE.Vector2(rr * Math.cos(a), rr * Math.sin(a))); }
+        return { z, pts };
+      };
+      const Rb = p.bot / 2, Rt = p.top / 2, H = p.h, w = p.wall, fl = Math.max(2, w);
+      const Rf = Rb + (Rt - Rb) * fl / H;
+      const out = [];
+      const hole = p.drain === 'ja' ? [{ z: 0, pts: rrPts(10, 10, 4.99) }, { z: fl, pts: rrPts(10, 10, 4.99) }] : null;
+      out.push([loft([ring(Rb, 0), ring(Rf, fl)], hole)]);
+      out.push([loft([ring(Rf, fl - 0.01), ring(Rt, H)], [ring(Rf, fl - 0.01, w), ring(Rt, H, w)])]);
+      if (p.saucer === 'ja') {
+        const Rs = Rb * 1.22 + 4, off = Rt + Rs + 10, sh = 14;
+        const base = G.circle(Rs); out.push([G.ext(base, 2, 0, 64).translate(off, 0, 0)]);
+        const rim = G.circle(Rs); rim.holes.push(G.hole(Rs - 1.6)); out.push([G.ext(rim, sh, 1.99, 64).translate(off, 0, 0)]);
+      }
+      return out;
+    },
+  },
+  wheel: {
+    name: 'Hjul / trinse', params: [
+      { k: 'type', label: 'Type', type: 'sel', opts: [['hjul', 'Hjul'], ['trinse', 'Trinse med spor']], def: 'hjul' },
+      { k: 'd', label: 'Diameter (mm)', min: 10, max: 250, def: 60 },
+      { k: 'w', label: 'Bredde (mm)', min: 3, max: 80, def: 15 },
+      { k: 'axle', label: 'Akselhull Ø (mm)', min: 0, max: 50, step: 0.1, def: 8 },
+      { k: 'groove', label: 'Dybde på sporet (mm)', min: 1, max: 20, step: 0.5, def: 4, show: p => p.type === 'trinse' },
+      { k: 'hub', label: 'Nav', type: 'sel', opts: [['ja', 'Ja, med nav'], ['nei', 'Nei']], def: 'ja', show: p => p.type === 'hjul' },
+    ],
+    note: 'Akselhull på 8 mm passer til vanlige 608-kulelager.',
+    build(p) {
+      const R = p.d / 2, a = Math.max(0, p.axle / 2), W = p.w;
+      if (p.type === 'trinse') {
+        const g = Math.min(p.groove, R - a - 2), e = Math.min(1.5, W / 4);
+        return [[G.lathe([[a, 0], [R, 0], [R, e], [R - g, W / 2], [R, W - e], [R, W], [a, W]])]];
+      }
+      if (p.hub === 'ja' && R > a + 10) {
+        const rh = Math.max(a + 4, R * 0.3), rr = R - Math.max(4, R * 0.15), web = Math.max(3, W * 0.35);
+        return [[G.lathe([[a, 0], [rh, 0], [rh, (W - web) / 2], [rr, (W - web) / 2], [rr, 0], [R, 0], [R, W], [rr, W], [rr, (W + web) / 2], [rh, (W + web) / 2], [rh, W], [a, W]])]];
+      }
+      return [[G.lathe([[a, 0], [R, 0], [R, W], [a, W]])]];
+    },
+  },
+  gear: {
+    name: 'Tannhjul', params: [
+      { k: 'n', label: 'Antall tenner', min: 8, max: 120, step: 1, def: 20 },
+      { k: 'm', label: 'Modul (tannstørrelse)', min: 0.5, max: 5, step: 0.25, def: 2 },
+      { k: 'w', label: 'Tykkelse (mm)', min: 2, max: 50, def: 8 },
+      { k: 'axle', label: 'Akselhull Ø (mm)', min: 0, max: 50, step: 0.1, def: 5 },
+      { k: 'flat', label: 'Flat side på akselen (D-aksel)', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei' },
+    ],
+    note: 'To tannhjul passer sammen når de har samme modul. Avstanden mellom akslene er (tenner 1 + tenner 2) × modul / 2.',
+    build(p) {
+      const N = Math.round(p.n), s = gearShape(N, p.m), r = p.axle / 2;
+      if (r > 0) {
+        if (p.flat === 'ja') { const h = new THREE.Path(), f = r * 0.75, a = Math.acos(f / r); h.absarc(0, 0, r, a, Math.PI * 2 - a, false); h.lineTo(f, -Math.sqrt(r * r - f * f)); h.closePath(); s.holes.push(h); }
+        else s.holes.push(G.hole(r));
+      }
+      return [[G.ext(s, p.w, 0, 8)]];
+    },
+  },
+  hinge: {
+    name: 'Hengsel', params: [
+      { k: 'len', label: 'Lengde (mm)', min: 20, max: 200, def: 60 },
+      { k: 'leaf', label: 'Bredde på hver flik (mm)', min: 10, max: 80, def: 20 },
+      { k: 't', label: 'Tykkelse (mm)', min: 2, max: 6, step: 0.5, def: 3 },
+      { k: 'n', label: 'Antall ledd', min: 3, max: 11, step: 2, def: 5 },
+      { k: 'screw', label: 'Skruehull', type: 'sel', opts: [['0', 'Ingen'], ...SCREWS], def: '3.4' },
+      { k: 'clr', label: 'Klaring (mm)', min: 0.2, max: 0.8, step: 0.05, def: 0.4 },
+    ],
+    note: 'Printes ferdig montert og kan brettes rett fra skriveren. Øk klaringen litt hvis den sitter fast.',
+    build(p) {
+      const L = p.len, t = p.t, c = p.clr, n = Math.round(p.n) | 1, pin = 1.6, R = Math.max(t / 2 + 0.6, pin + c + 1.4);
+      const seg = (L - (n - 1) * c) / n, hr = +p.screw / 2, out = [];
+      for (const side of [-1, 1]) {
+        const y0 = side * (R + c), y1 = side * (R + c + p.leaf), sh = G.rrect(L, Math.abs(y1 - y0), 2, 0, (y0 + y1) / 2);
+        if (hr) for (const f of [-0.3, 0.3]) sh.holes.push(G.hole(hr, L * f, (y0 + y1) / 2));
+        out.push([G.ext(sh, t)]);
+      }
+      for (let i = 0; i < n; i++) {
+        const x0 = -L / 2 + i * (seg + c), x1 = x0 + seg, own = i % 2 ? 1 : -1;
+        out.push([cylX(R, own === 1 ? pin + c : 0, x0, x1, 0, R)]);
+        // bro fra leddet til sin egen flik
+        const yA = pin + c + 0.4, yB = R + c + 0.02, bh = Math.min(t, R);
+        out.push([new THREE.BoxGeometry(seg, yB - yA, bh).translate((x0 + x1) / 2, own * (yA + yB) / 2, bh / 2)]);
+      }
+      out.push([cylX(pin, 0, -L / 2 + 0.01, L / 2 - 0.01, 0, R)]);
+      return out;
+    },
+  },
+  handle: {
+    name: 'Skuffehåndtak / -knott', params: [
+      { k: 'type', label: 'Type', type: 'sel', opts: [['handtak', 'Håndtak (to skruer)'], ['knott', 'Knott (én skrue)']], def: 'handtak' },
+      { k: 'cc', label: 'Avstand mellom skruene (mm)', min: 32, max: 320, def: 96, show: p => p.type === 'handtak' },
+      { k: 'h', label: 'Høyde ut fra fronten (mm)', min: 12, max: 50, def: 25 },
+      { k: 'w', label: 'Bredde (mm)', min: 8, max: 40, def: 12, show: p => p.type === 'handtak' },
+      { k: 'd', label: 'Diameter (mm)', min: 15, max: 60, def: 30, show: p => p.type === 'knott' },
+    ],
+    note: 'Skruehullene er 3,3 mm, til M4-skruer som skrus rett inn i plasten fra baksiden.',
+    build(p) {
+      if (p.type === 'knott') {
+        const R = p.d / 2, H = p.h, rb = Math.max(5, R * 0.45), hr = 1.65, hd = Math.min(H - 4, 12);
+        return [[G.lathe([[hr, 0], [rb, 0], [rb * 0.85, H * 0.45], [R, H * 0.8], [R * 0.92, H], [0, H], [0, hd], [hr, hd]])]];
+      }
+      const t = Math.min(10, p.h * 0.4), legW = Math.max(10, p.w), cc = p.cc, H = p.h, out = [];
+      out.push([G.ext(G.rrect(cc + legW, p.w, Math.min(5, p.w / 2 - 0.1)), t, H - t)]);
+      for (const sg of [-1, 1]) {
+        const leg = G.rrect(legW, p.w, Math.min(3, p.w / 2 - 0.1), sg * cc / 2, 0); leg.holes.push(G.hole(1.65, sg * cc / 2, 0));
+        out.push([G.ext(leg, H - t + 0.01)]);
+      }
+      return out;
+    },
+  },
+  ornament: {
+    name: 'Julepynt', params: [
+      { k: 'form', label: 'Form', type: 'sel', opts: [['kule', 'Julekule'], ['stjerne', 'Stjerne'], ['snofnugg', 'Snøfnugg'], ['hjerte', 'Hjerte']], def: 'kule' },
+      { k: 'size', label: 'Størrelse (mm)', min: 30, max: 150, def: 70 },
+      { k: 'text', label: 'Navn eller årstall', type: 'text', def: 'God jul' },
+      { k: 't', label: 'Tykkelse (mm)', min: 2, max: 6, step: 0.5, def: 3 },
+    ],
+    note: 'Med hull til tråd øverst. Navnet får egen farge når «Egen farge på teksten» er på.',
+    hasText: p => !!p.text.trim(),
+    build(p) {
+      const S = p.size, t = p.t, out = [];
+      let top, tw = S * 0.7, th = S * 0.25;
+      if (p.form === 'kule') {
+        const s = G.circle(S / 2); out.push([G.ext(s, t, 0, 64)]);
+        const cap = G.rrect(S * 0.22, S * 0.12, 1.5, 0, S / 2 + S * 0.03); cap.holes.push(G.hole(Math.max(1.5, S * 0.025), 0, S / 2 + S * 0.05));
+        out.push([G.ext(cap, t)]); top = null;
+      } else if (p.form === 'stjerne') { const s = starShape(S / 2, S / 4.4); s.holes.push(G.hole(1.8, 0, S / 2 - 6)); out.push([G.ext(s, t)]); tw = S * 0.42; th = S * 0.16; }
+      else if (p.form === 'hjerte') { const s = heartShape(S); s.holes.push(G.hole(1.8, 0, S * 0.22)); out.push([G.ext(s, t)]); tw = S * 0.6; th = S * 0.2; }
+      else {
+        for (const g of snowflakeParts(S, t)) out.push([g]);
+        const ring = G.circle(4.5, 0, S / 2 + 2); ring.holes.push(G.hole(2, 0, S / 2 + 2)); out.push([G.ext(ring, t)]);
+        const mid = G.circle(S * 0.2); out.push([G.ext(mid, t, 0, 48)]);
+        tw = S * 0.34; th = S * 0.14;
+      }
+      void top;
+      const tg = textGeo(p.text, tw, th);
+      if (tg) out.push([tg.translate(0, p.form === 'hjerte' ? S * 0.02 : 0, t - 0.01), 'text']);
+      return out;
+    },
+  },
+  medal: {
+    name: 'Medalje / pokal', params: [
+      { k: 'type', label: 'Type', type: 'sel', opts: [['medalje', 'Medalje'], ['pokal', 'Pokal']], def: 'medalje' },
+      { k: 'line1', label: 'Tekst linje 1', type: 'text', def: '1. plass' },
+      { k: 'line2', label: 'Tekst linje 2', type: 'text', def: 'Klubbmesterskap' },
+      { k: 'size', label: 'Størrelse (mm)', min: 40, max: 200, def: 60 },
+    ],
+    note: 'Medaljen har hull til bånd. Pokalen printes i ett stykke, med teksten på sokkelen.',
+    hasText: p => !!(p.line1.trim() || p.line2.trim()),
+    build(p) {
+      const S = p.size, out = [];
+      if (p.type === 'medalje') {
+        const t = Math.max(3, S / 18), R = S / 2;
+        out.push([G.ext(G.circle(R), t, 0, 96)]);
+        const rim = G.circle(R); rim.holes.push(G.hole(R - 2.5)); out.push([G.ext(rim, 1, t - 0.01, 96), 'text']);
+        const tab = G.rrect(S * 0.36, S * 0.2, 3, 0, R + S * 0.06); tab.holes.push(G.rrect(S * 0.22, S * 0.06, 1, 0, R + S * 0.08)); out.push([G.ext(tab, t)]);
+        const a = textGeo(p.line1, S * 0.7, S * 0.2), b = textGeo(p.line2, S * 0.75, S * 0.1);
+        if (a) out.push([a.translate(0, b ? S * 0.08 : 0, t - 0.01), 'text']);
+        if (b) out.push([b.translate(0, a ? -S * 0.16 : 0, t - 0.01), 'text']);
+        return out;
+      }
+      const H = S * 2, bw = S * 0.9, bh = S * 0.35, cupR = S * 0.45;
+      out.push([new THREE.BoxGeometry(bw, bw * 0.7, bh).translate(0, 0, bh / 2)]);
+      out.push([G.lathe([[0, bh - 0.01], [S * 0.2, bh - 0.01], [S * 0.08, bh + S * 0.12], [S * 0.07, H * 0.55], [cupR * 0.5, H * 0.6], [cupR, H], [cupR - 2, H], [cupR * 0.5 - 1.5, H * 0.6 + 2], [0, H * 0.6 + 2]])]);
+      const a = textGeo(p.line1, bw * 0.85, bh * 0.38), b = textGeo(p.line2, bw * 0.85, bh * 0.22), fy = -bw * 0.35 + 0.01;
+      if (a) out.push([a.rotateX(Math.PI / 2).translate(0, fy, bh * (b ? 0.64 : 0.5)), 'text']);
+      if (b) out.push([b.rotateX(Math.PI / 2).translate(0, fy, bh * (a ? 0.26 : 0.5)), 'text']);
+      return out;
+    },
+  },
+  upload: {
+    name: 'Egen STL-fil', params: [
+      { k: 'stl', label: 'Velg STL-fil', type: 'stl', wide: true },
+      { k: 'scale', label: 'Skala (%)', min: 1, max: 1000, def: 100 },
+    ],
+    note: 'Last opp din egen 3D-fil (STL), velg materiale og farge og send bestilling. Trykk «📏 Mål» oppe til høyre for å måle avstander og hull på delen.',
+    build(p) {
+      if (!stlUpload.geo) { const tg = textGeo('Last opp STL', 52, 10); return tg ? [[G.ext(G.rrect(60, 40, 4), 1)], [tg.translate(0, 0, 0.99), 'text']] : [[G.ext(G.rrect(60, 40, 4), 1)]]; }
+      return [[stlUpload.geo.clone().scale(p.scale / 100, p.scale / 100, p.scale / 100)]];
+    },
+  },
+});
+/* ---------- Passende del fra STL: holder, deksel eller støpeform ---------- */
+// Delen «trykkes» ned i en blokk ovenfra. Lommen lages som et høydekart (rette vegger, ingen overheng),
+// med klaring rundt, så delen alltid kan legges ned i den. Resultatet er alltid tett (vanntett) og printbart.
+const FIT = { maxCells: 180, part: null, raster: null };
+function fitDemoGeos() {                    // eksempel når ingen fil er lastet opp: en liten fjernkontroll
+  return [G.ext(G.rrect(64, 34, 8), 14), new THREE.CylinderGeometry(7, 7, 6, 40).rotateX(Math.PI / 2).translate(16, 0, 16.9)];
+}
+function fitPart(p) {
+  const key = [stlUpload.geo ? stlUpload.geo.uuid : 'demo', p.side, p.kind === 'deksel', p.scale].join('|');
+  if (FIT.part && FIT.part.key === key) return FIT.part;
+  const m = new THREE.Matrix4(), k = p.scale / 100;
+  const rot = { bunn: [0, 0], topp: [Math.PI, 0], foran: [Math.PI / 2, 0], bak: [-Math.PI / 2, 0], venstre: [0, -Math.PI / 2], hoyre: [0, Math.PI / 2] }[p.side] || [0, 0];
+  m.makeScale(k, k, k);
+  if (rot[0]) m.premultiply(new THREE.Matrix4().makeRotationX(rot[0]));
+  if (rot[1]) m.premultiply(new THREE.Matrix4().makeRotationY(rot[1]));
+  if (p.kind === 'deksel') m.premultiply(new THREE.Matrix4().makeRotationX(Math.PI));   // toppen av delen ned i dekselet
+  const srcs = stlUpload.geo ? [stlUpload.geo] : fitDemoGeos(), out = [], v = new THREE.Vector3();
+  for (const g of srcs) {
+    const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
+    for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m); out.push(v.x, v.y, v.z); }
+  }
+  const P = new Float32Array(out), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i++) { const a = i % 3; if (P[i] < lo[a]) lo[a] = P[i]; if (P[i] > hi[a]) hi[a] = P[i]; }
+  const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2;
+  for (let i = 0; i < P.length; i += 3) { P[i] -= cx; P[i + 1] -= cy; P[i + 2] -= lo[2]; }
+  FIT.part = { key, pos: P, W: hi[0] - lo[0], L: hi[1] - lo[1], H: hi[2] - lo[2] };
+  FIT.raster = null;
+  return FIT.part;
+}
+// Laveste punkt på delen over hvert punkt i et rutenett (Infinity = ingen del der).
+function fitRaster(part) {
+  if (FIT.raster && FIT.raster.part === part) return FIT.raster;
+  const pad = 26, res = Math.max(0.25, (Math.max(part.W, part.L) + 2 * pad) / FIT.maxCells);
+  const x0 = -part.W / 2 - pad, y0 = -part.L / 2 - pad;
+  const nx = Math.ceil((part.W + 2 * pad) / res) + 1, ny = Math.ceil((part.L + 2 * pad) / res) + 1;
+  const z = new Float32Array(nx * ny).fill(Infinity), P = part.pos;
+  const splat = (x, y, zz) => { const i = Math.round(x), j = Math.round(y), k = j * nx + i; if (zz < z[k]) z[k] = zz; };
+  for (let t = 0; t + 8 < P.length; t += 9) {
+    const ax = (P[t] - x0) / res, ay = (P[t + 1] - y0) / res, az = P[t + 2];
+    const bx = (P[t + 3] - x0) / res, by = (P[t + 4] - y0) / res, bz = P[t + 5];
+    const cx = (P[t + 6] - x0) / res, cy = (P[t + 7] - y0) / res, cz = P[t + 8];
+    splat(ax, ay, az); splat(bx, by, bz); splat(cx, cy, cz);   // små trekanter mellom rutenettpunktene
+    const i0 = Math.ceil(Math.min(ax, bx, cx)), i1 = Math.floor(Math.max(ax, bx, cx));
+    const j0 = Math.ceil(Math.min(ay, by, cy)), j1 = Math.floor(Math.max(ay, by, cy));
+    if (i0 > i1 || j0 > j1) continue;
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(d) < 1e-12) continue;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const l1 = ((by - cy) * (i - cx) + (cx - bx) * (j - cy)) / d, l2 = ((cy - ay) * (i - cx) + (ax - cx) * (j - cy)) / d, l3 = 1 - l1 - l2;
+      if (l1 < -1e-7 || l2 < -1e-7 || l3 < -1e-7) continue;
+      const zz = l1 * az + l2 * bz + l3 * cz, k = j * nx + i;
+      if (zz < z[k]) z[k] = zz;
+    }
+  }
+  return (FIT.raster = { part, res, x0, y0, nx, ny, z });
+}
+// Kvadrert avstand (i ruter) til nærmeste rute med mask=1 (Felzenszwalb & Huttenlocher).
+function edt2(mask, nx, ny) {
+  const INF = 1e20, n = Math.max(nx, ny), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), zz = new Float64Array(n + 1);
+  const out = new Float64Array(nx * ny);
+  const dt = len => {
+    let k = 0; v[0] = 0; zz[0] = -INF; zz[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s;
+      while ((s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])) <= zz[k]) k--;
+      k++; v[k] = q; zz[k] = s; zz[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (zz[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+  };
+  for (let i = 0; i < nx; i++) { for (let j = 0; j < ny; j++) f[j] = mask[j * nx + i] ? 0 : INF; dt(ny); for (let j = 0; j < ny; j++) out[j * nx + i] = d[j]; }
+  for (let j = 0; j < ny; j++) { for (let i = 0; i < nx; i++) f[i] = out[j * nx + i]; dt(nx); for (let i = 0; i < nx; i++) out[j * nx + i] = d[i]; }
+  return out;
+}
+function fitBuild(p) {
+  const part = fitPart(p), R = fitRaster(part), res = R.res;
+  const c = p.clear, wall = p.wall, M = c + wall;
+  const Z0 = p.floor + c, D = p.kind === 'form' ? part.H : part.H * p.depth / 100, top = Z0 + D;
+  // Utsnitt av rutenettet som dekker blokken
+  const hx = part.W / 2 + M, hy = part.L / 2 + M;
+  const i0 = Math.max(0, Math.floor((-hx - R.x0) / res)), i1 = Math.min(R.nx - 1, Math.ceil((hx - R.x0) / res));
+  const j0 = Math.max(0, Math.floor((-hy - R.y0) / res)), j1 = Math.min(R.ny - 1, Math.ceil((hy - R.y0) / res));
+  const nx = i1 - i0 + 1, ny = j1 - j0 + 1, N = nx * ny;
+  const X = i => Math.max(-hx, Math.min(hx, R.x0 + (i0 + i) * res)), Y = j => Math.max(-hy, Math.min(hy, R.y0 + (j0 + j) * res));
+  // Bunnen i lommen: laveste punkt innen klaringen (litt ekstra for rutenettet), senket med klaringen
+  const rr = Math.max(c + 0.5 * res, 0.75 * res), rc = Math.ceil(rr / res), offs = [];
+  for (let dy = -rc; dy <= rc; dy++) for (let dx = -rc; dx <= rc; dx++) if ((dx * dx + dy * dy) * res * res <= rr * rr) offs.push(dx, dy);
+  const h = new Float32Array(N), pocket = new Uint8Array(N);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let m = Infinity;
+    for (let o = 0; o < offs.length; o += 2) {
+      const ii = i0 + i + offs[o], jj = j0 + j + offs[o + 1];
+      if (ii < 0 || jj < 0 || ii >= R.nx || jj >= R.ny) continue;
+      const zz = R.z[jj * R.nx + ii]; if (zz < m) m = zz;
+    }
+    const f = Z0 + m - c, k = j * nx + i;
+    h[k] = Math.min(top, f); pocket[k] = f < top - 1e-3 ? 1 : 0;
+  }
+  // Ytterform: avrundet boks eller fast veggtykkelse rundt lommen
+  const keep = new Uint8Array(N);
+  if (p.outer === 'form') {
+    const d2 = edt2(pocket, nx, ny), lim = (wall + 0.01) / res;
+    for (let k = 0; k < N; k++) keep[k] = d2[k] <= lim * lim ? 1 : 0;
+  } else {
+    const rad = Math.min(M, 8, hx, hy);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const qx = Math.abs(R.x0 + (i0 + i) * res) - (hx - rad), qy = Math.abs(R.y0 + (j0 + j) * res) - (hy - rad);
+      const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
+      keep[j * nx + i] = sd <= res * 0.5 ? 1 : 0;
+    }
+  }
+  // Gripespor: rund renne på tvers midt på, så delen er lett å ta opp
+  if (p.grip === 'ja' && p.kind !== 'form') {
+    const alongX = part.W >= part.L, gw = Math.max(12, Math.min(24, Math.min(part.W, part.L) * 0.6)) / 2, gd = D * 0.85;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const u = alongX ? R.x0 + (i0 + i) * res : R.y0 + (j0 + j) * res;
+      if (Math.abs(u) >= gw) continue;
+      const k = j * nx + i, g = top - gd * Math.sqrt(1 - (u / gw) ** 2);
+      if (g < h[k]) h[k] = g;
+    }
+  }
+  return fitMesh(nx, ny, X, Y, h, keep);
+}
+// Lukket mesh fra høydekart: topp, bunn (z = 0) og vegger langs kanten av området som beholdes.
+function fitMesh(nx, ny, X, Y, h, keep) {
+  const tris = [];
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + 1, d = a + nx, cc = d + 1;     // a=(i,j) b=(i+1,j) cc=(i+1,j+1) d=(i,j+1)
+    const n = keep[a] + keep[b] + keep[cc] + keep[d];
+    if (n === 4) {
+      if (Math.abs(h[a] - h[cc]) <= Math.abs(h[b] - h[d])) tris.push(a, b, cc, a, cc, d); else tris.push(a, b, d, b, cc, d);
+    } else if (n === 3) {
+      if (!keep[a]) tris.push(b, cc, d); else if (!keep[b]) tris.push(a, cc, d); else if (!keep[cc]) tris.push(a, b, d); else tris.push(a, b, cc);
+    }
+  }
+  if (!tris.length) return new THREE.BoxGeometry(1, 1, 1);
+  const NN = nx * ny, edges = new Set();
+  for (let t = 0; t < tris.length; t += 3) for (let e = 0; e < 3; e++) edges.add(tris[t + e] * NN + tris[t + (e + 1) % 3]);
+  const walls = [];
+  for (let t = 0; t < tris.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = tris[t + e], b = tris[t + (e + 1) % 3];
+    if (!edges.has(b * NN + a)) walls.push(a, b);
+  }
+  const out = new Float32Array((tris.length * 2 + walls.length * 3) * 3);
+  let o = 0;
+  const put = (k, top) => { out[o++] = X(k % nx); out[o++] = Y((k / nx) | 0); out[o++] = top ? h[k] : 0; };
+  for (let t = 0; t < tris.length; t += 3) { put(tris[t], 1); put(tris[t + 1], 1); put(tris[t + 2], 1); }
+  for (let t = 0; t < tris.length; t += 3) { put(tris[t], 0); put(tris[t + 2], 0); put(tris[t + 1], 0); }
+  for (let w = 0; w < walls.length; w += 2) {
+    const a = walls[w], b = walls[w + 1];
+    put(a, 1); put(a, 0); put(b, 0);
+    put(a, 1); put(b, 0); put(b, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  g.computeVertexNormals();
+  return g;
+}
+function fitGhost(p) {
+  const part = fitPart(p), Z0 = p.floor + p.clear, P = part.pos.slice();
+  for (let i = 2; i < P.length; i += 3) P[i] += Z0;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+Object.assign(TEMPLATES, {
+  fit: {
+    name: 'Passende del til din STL', params: [
+      { k: 'stl', label: 'Velg STL-fil (delen du har)', type: 'stl', wide: true },
+      { k: 'kind', label: 'Hva skal lages', type: 'sel', opts: [['holder', 'Holder / innlegg'], ['deksel', 'Deksel / hette'], ['form', 'Støpeform']], def: 'holder' },
+      { k: 'side', label: 'Delen ligger med', type: 'sel', opts: [['bunn', 'Undersiden ned'], ['topp', 'Oversiden ned'], ['foran', 'Forsiden ned'], ['bak', 'Baksiden ned'], ['venstre', 'Venstre side ned'], ['hoyre', 'Høyre side ned']], def: 'bunn' },
+      { k: 'depth', label: 'Dybde på lommen (% av høyden)', min: 5, max: 100, def: 50, show: p => p.kind !== 'form' },
+      { k: 'clear', label: 'Klaring rundt (mm)', min: 0, max: 3, step: 0.05, def: 0.3 },
+      { k: 'wall', label: 'Vegg rundt (mm)', min: 1.2, max: 20, step: 0.1, def: 3 },
+      { k: 'floor', label: 'Bunn under (mm)', min: 0.8, max: 20, step: 0.1, def: 2 },
+      { k: 'outer', label: 'Ytterform', type: 'sel', opts: [['boks', 'Avrundet boks'], ['form', 'Følger formen']], def: 'boks' },
+      { k: 'grip', label: 'Gripespor', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei', show: p => p.kind !== 'form' },
+      { k: 'ghost', label: 'Vis delen din', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'scale', label: 'Skala på delen (%)', min: 1, max: 1000, def: 100 },
+    ],
+    note: 'Last opp delen du har (STL). Den trykkes ned i en blokk, og du får en lomme som passer med klaringen rundt: en holder eller et innlegg, et deksel som tres over toppen, eller en åpen støpeform. Lommen har rette vegger ovenfra, så delen kan legges rett ned i den. Delen din vises i oransje og blir ikke printet. Dekselet vises med åpningen opp, slik det printes. Uten fil vises et eksempel (fjernkontroll). Bruk «📏 Mål» for å måle delen.',
+    build(p) {
+      const out = [[fitBuild(p)]];
+      if (p.ghost === 'ja') out.push([fitGhost(p), 'ghost']);
+      return out;
+    },
+  },
+});
+const TEMPLATE_LIST = Object.keys(TEMPLATES);
+
 /* ---------- Bygg modell ---------- */
 function rebuild() {
   display.remove(model);
   model.traverse(o => o.geometry && o.geometry.dispose());
   model = new THREE.Group();
   display.add(model);
+  ghostG.children.slice().forEach(o => { ghostG.remove(o); o.geometry.dispose(); });
+  measClear();
 
   const W = state.size, T = state.thick;
   let base, textG = null, textPos = new THREE.Vector3(), textRot = new THREE.Euler();
@@ -468,12 +2286,27 @@ function rebuild() {
       textPos.set(0, 0, T - 0.01);
       break;
     }
+    case 'sign': {
+      const H = W * 0.35, hr = 2.25, hx = W / 2 - Math.max(7, H * 0.18);
+      const s = roundedRect(W, H, Math.min(6, H * 0.2));
+      s.holes.push(circlePath(-hx, 0, hr), circlePath(hx, 0, hr));
+      base = extrude(s, T);
+      textG = textGeometry(2 * (hx - hr - 4), H * 0.62);
+      textPos.set(0, 0, T - 0.01);
+      break;
+    }
   }
 
-  const baseMesh = new THREE.Mesh(base, baseMat);
-  baseMesh.castShadow = baseMesh.receiveShadow = true;
-  baseMesh.name = 'figur';
-  model.add(baseMesh);
+  const tpl = TEMPLATES[state.shape];
+  const parts = tpl ? tpl.build(state.pv) : [[base]];
+  parts.forEach(([g, kind], i) => {
+    if (kind === 'ghost') { const gm = new THREE.Mesh(g, ghostMat); gm.renderOrder = 2; gm.name = 'din-del'; ghostG.add(gm); return; }
+    const m = new THREE.Mesh(g, kind === 'text' ? textMat : baseMat);
+    m.castShadow = m.receiveShadow = true;
+    m.name = kind === 'text' ? 'tekst' : 'figur' + (i ? '-' + i : '');
+    model.add(m);
+  });
+  if (tpl) textG = null;
 
   if (textG) {
     const tm = new THREE.Mesh(textG, textMat);
@@ -484,6 +2317,7 @@ function rebuild() {
   }
   applyColors();
   updateDims();
+  updatePrice();
 }
 
 function applyColors() {
@@ -505,6 +2339,15 @@ function updateDims() {
   const f = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
   document.getElementById('dims').textContent = `Ca. mål: ${f(s.x)} × ${f(s.y)} × ${f(s.z)} mm (B × D × H)`;
   state.dims = [s.x, s.y, s.z];
+  // Passer delen på skriveren? (Høyden kan legges ned langs bredden hvis det hjelper.)
+  const [bx, by, bz] = CONFIG.BUILD_VOLUME, warn = document.getElementById('sizeWarn');
+  const fits = (a, b, c) => a <= bx && b <= by && c <= bz;
+  const ok = fits(s.x, s.y, s.z) || fits(s.z, s.y, s.x) || fits(s.x, s.z, s.y);
+  state.parts = ok ? 1 : Math.ceil(s.z / bz);
+  warn.hidden = ok;
+  if (!ok) warn.textContent = s.x > bx || s.y > by
+    ? `Delen er bredere enn skriveren (${bx} × ${by} mm). Ta kontakt, så finner vi en løsning.`
+    : `Delen er lengre enn skriveren klarer i ett stykke (${bz} mm). Den printes i ${state.parts} deler som settes sammen.`;
 }
 
 function frame() {
@@ -515,6 +2358,70 @@ function frame() {
   camera.near = dist / 100; camera.far = dist * 20; camera.updateProjectionMatrix();
   controls.update();
 }
+
+/* ---------- Pris ---------- */
+function volumeArea() {
+  let vol = 0, area = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  model.updateMatrix();
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    o.updateMatrix();
+    const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+    for (let i = 0; i + 2 < n; i += 3) {
+      const g = k => idx ? idx.getX(i + k) : i + k;
+      a.fromBufferAttribute(pos, g(0)).applyMatrix4(o.matrix); b.fromBufferAttribute(pos, g(1)).applyMatrix4(o.matrix); c.fromBufferAttribute(pos, g(2)).applyMatrix4(o.matrix);
+      vol += a.dot(ab.copy(b).cross(c)) / 6;
+      area += ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() / 2;
+    }
+  });
+  return { vol: Math.abs(vol), area };
+}
+function updatePrice() {
+  const P = CONFIG.PRICE, el = document.getElementById('price');
+  if (!P || !P.SHOW) { el.hidden = true; state.price = null; return; }
+  const { vol, area } = volumeArea();            // mm³ og mm²
+  const shell = Math.min(vol, area * 0.8);       // vegger og topp/bunn (ca. 0,8 mm)
+  const grams = (shell + (vol - shell) * P.INFILL) / 1000 * P.DENSITY[state.material];
+  const hours = grams / P.G_PER_HOUR + 0.15;
+  const price = Math.max(P.MIN, Math.round((grams / 1000 * P.PER_KG[state.material] + hours * P.PER_HOUR + P.START) / 10) * 10 - 1);
+  const h = Math.floor(hours), m = Math.round((hours - h) * 60 / 5) * 5;
+  state.price = { price, grams: Math.max(1, Math.round(grams)), time: (h ? h + ' t ' : '') + m + ' min' };
+  el.hidden = false;
+  el.innerHTML = `Veiledende pris: <b>ca. ${price} kr</b><small>Ca. ${state.price.grams} g ${state.material}, ca. ${state.price.time} printetid${state.parts > 1 ? `, ${state.parts} deler` : ''}. Endelig pris bekreftes før vi printer.</small>`;
+}
+
+/* ---------- Delelenke ---------- */
+const colorKey = c => Object.keys(CONFIG.COLORS).find(k => CONFIG.COLORS[k] === c);
+function designCode() {
+  const d = { s: state.shape, m: state.material, c: colorKey(state.color), tc: colorKey(state.textColor), two: state.twoColor ? 1 : 0 };
+  if (TEMPLATES[state.shape]) d.p = state.pv;
+  else Object.assign(d, { size: state.size, thick: state.thick, text: state.text, ts: state.textSize, st: state.textStyle });
+  return btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function applyDesign(code) {
+  try {
+    const d = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, '+').replace(/_/g, '/')))));
+    if (!(d.s in SHAPE_NAMES) && !TEMPLATES[d.s]) return;
+    if (CONFIG.MATERIALS[d.m]) { state.material = d.m; $('material').value = d.m; }
+    if (CONFIG.COLORS[d.c]) state.color = CONFIG.COLORS[d.c];
+    if (CONFIG.COLORS[d.tc]) state.textColor = CONFIG.COLORS[d.tc];
+    state.twoColor = !!d.two; $('twoColor').checked = state.twoColor;
+    if (TEMPLATES[d.s] && d.p) state.pvAll[d.s] = Object.assign(Object.fromEntries(TEMPLATES[d.s].params.filter(p => 'def' in p).map(p => [p.k, p.def])), d.p);
+    selectShape(d.s, false);
+    if (!TEMPLATES[d.s]) {
+      Object.assign(state, { size: +d.size || state.size, thick: +d.thick || state.thick, text: String(d.text ?? state.text), textSize: +d.ts || state.textSize, textStyle: d.st === 'flat' ? 'flat' : 'raised' });
+      $('size').value = state.size; $('thick').value = state.thick; $('text').value = state.text; $('textSize').value = state.textSize; $('textStyle').value = state.textStyle;
+      syncLabels(); syncTextColor(); rebuild();
+    }
+    renderColors(); frame();
+  } catch (e) { console.warn('Kunne ikke lese designet fra lenken', e); }
+}
+document.getElementById('shareBtn').onclick = async () => {
+  const link = (CONFIG.PAGE_URL || location.href.split('#')[0]) + '#design=' + designCode();
+  try { await navigator.clipboard.writeText(link); alertBox('Lenken er kopiert. Lim den inn i en melding eller lagre den, så åpnes akkurat dette designet.'); }
+  catch { showStatus('Kopier lenken: ' + link); setTimeout(() => showStatus(''), 20000); }
+};
 
 /* ---------- STL ---------- */
 function stlBlob() {
@@ -527,7 +2434,9 @@ function stlBlob() {
   return new Blob([data], { type: 'model/stl' });
 }
 function fileName() {
+  if (state.shape === 'upload' && stlUpload.name) return stlUpload.name.replace(/\.stl$/i, '') + '.stl';
   const t = state.text.trim().toLowerCase().replace(/[æ]/g, 'ae').replace(/[ø]/g, 'o').replace(/[å]/g, 'a').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (TEMPLATES[state.shape]) return `bakkland-${state.shape}-${state.dims.map(v => Math.round(v)).join('x')}mm.stl`;
   return `bakkland-${state.shape}${t ? '-' + t : ''}-${Math.round(state.size)}mm.stl`;
 }
 // I Claude-forhåndsvisningen er filnedlasting sperret; på nettsiden virker den.
@@ -542,15 +2451,30 @@ document.getElementById('stlBtn').onclick = () => {
 };
 
 /* ---------- Bestilling ---------- */
+function templateLines() {
+  const t = TEMPLATES[state.shape], f = v => String(Math.round(v * 100) / 100).replace('.', ',');
+  return t.params.filter(p => !p.show || p.show(state.pv)).map(p => {
+    const v = state.pv[p.k];
+    if (p.type === 'stl') return `Fil: ${stlUpload.name || '(ingen fil valgt)'}`;
+    if (p.type === 'photo') { const a = state.gfAuto || {}, t = p.kind === 'plate' ? TR.plate : TR.a4; return `Verktøy${p.kind === 'plate' ? ' på baseplate' : ''}: ${t && !t.demo ? t.name + (t.parts > 1 ? ` (${t.parts} stk.)` : '') : 'eksempel'}${a.X ? ` · boks ${a.X} × ${a.Y} ruter, ${a.u} enheter høy` : ''}`; }
+    if (p.type === 'file') return `${p.label}: ${litho.img ? (litho.name || 'lastet opp') + ' (ligger i 3D-filen)' : 'eksempelbilde'}`;
+    if (p.type === 'sel') return `${p.label}: ${(p.opts.find(o => o[0] === String(v)) || [0, v])[1]}`;
+    if (p.type === 'text') return v.trim() ? `${p.label}: «${v.trim()}»` : null;
+    return `${p.label}: ${f(v)}`;
+  }).filter(Boolean);
+}
 function summary() {
   const f = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
   const [x, y, z] = state.dims;
   return [
-    `Figur: ${SHAPE_NAMES[state.shape]}`,
+    `Figur: ${shapeName(state.shape)}`,
     `Materiale: ${state.material}`,
-    `Farge: ${state.color[0]}${state.twoColor ? ` (tekst: ${state.textColor[0]})` : ''}`,
+    `Farge: ${state.color[0]}${state.twoColor && showsText() ? ` (tekst: ${state.textColor[0]})` : ''}`,
     `Mål: ${f(x)} × ${f(y)} × ${f(z)} mm`,
-    `Tekst: ${state.textStyle === 'flat' || !state.text.trim() ? '(ingen)' : '«' + state.text.trim() + '»'}`,
+    ...(state.price ? [`Veiledende pris: ca. ${state.price.price} kr (ca. ${state.price.grams} g, ${state.price.time})`] : []),
+    ...(TEMPLATES[state.shape] ? templateLines() : []),
+    ...(state.parts > 1 ? [`Printes i ${state.parts} deler`] : []),
+    ...(TEMPLATES[state.shape] ? [] : [`Tekst: ${state.textStyle === 'flat' || !state.text.trim() ? '(ingen)' : '«' + state.text.trim() + '»'}`]),
   ].join('\n');
 }
 const dlg = document.getElementById('orderDlg');
@@ -568,7 +2492,7 @@ document.getElementById('orderForm').addEventListener('submit', async e => {
     epost: document.getElementById('oEmail').value.trim(),
     antall: Number(document.getElementById('oQty').value) || 1,
     kommentar: document.getElementById('oMsg').value.trim(),
-    figur: SHAPE_NAMES[state.shape], materiale: state.material, farge: state.color[0], tekstfarge: state.twoColor ? state.textColor[0] : state.color[0],
+    figur: shapeName(state.shape), materiale: state.material, farge: state.color[0], tekstfarge: state.twoColor ? state.textColor[0] : state.color[0],
     tekst: state.textStyle === 'flat' ? '' : state.text.trim(), mal_mm: state.dims.map(v => Math.round(v * 10) / 10),
     filnavn: fileName(),
   };
@@ -612,9 +2536,15 @@ function renderColors() {
   swatches($('textColors'), c => { state.textColor = c; applyColors(); }, () => state.textColor);
   applyColors();
 }
-$('material').onchange = e => { state.material = e.target.value; renderColors(); };
+$('material').onchange = e => { state.material = e.target.value; renderColors(); updatePrice(); };
 renderColors();
-$('twoColor').onchange = e => { state.twoColor = e.target.checked; $('textColors').style.display = state.twoColor ? 'flex' : 'none'; applyColors(); };
+function showsText() { const t = TEMPLATES[state.shape]; return t ? !!(t.hasText && t.hasText(state.pv)) : state.textStyle !== 'flat'; }
+function syncTextColor() {
+  const on = showsText();
+  $('twoColor').parentElement.style.display = on ? '' : 'none';
+  $('textColors').style.display = on && state.twoColor ? 'flex' : 'none';
+}
+$('twoColor').onchange = e => { state.twoColor = e.target.checked; syncTextColor(); applyColors(); };
 
 function syncLabels() {
   $('sizeVal').textContent = `${state.size} mm`;
@@ -623,19 +2553,249 @@ function syncLabels() {
 }
 function selectShape(shape, refit = true) {
   state.shape = shape;
-  Object.assign(state, DEFAULTS[shape]);
+  const tpl = TEMPLATES[shape];
+  if (tpl) {
+    state.pvAll[shape] = state.pvAll[shape] || Object.fromEntries(tpl.params.filter(p => 'def' in p).map(p => [p.k, p.def]));
+    state.pv = state.pvAll[shape];
+    renderParams();
+  } else Object.assign(state, DEFAULTS[shape]);
+  // Lithofan blir best i hvit: bytt til hvit når kunden velger den
+  if (shape === 'litho' && CONFIG.MATERIALS[state.material].colors.includes('hvit')) { state.color = CONFIG.COLORS.hvit; renderColors(); }
+  $('paramFs').hidden = !tpl; $('sizeFs').hidden = !!tpl; $('textFs').hidden = !!tpl;
+  if (!tpl) $('sizeWarn').hidden = true;
+  syncTextColor();
   $('size').value = state.size; $('thick').value = state.thick;
   for (const b of document.querySelectorAll('#shapes button')) b.setAttribute('aria-pressed', b.dataset.shape === shape);
   syncLabels(); rebuild(); if (refit) frame();
 }
-document.querySelectorAll('#shapes button').forEach(b => b.onclick = () => selectShape(b.dataset.shape));
+// To steg: først velge hva man skal lage (galleri), så bare forhåndsvisning og valgene for det
+let editPushed = false;
+function setMode(m) {
+  document.body.classList.toggle('pick', m === 'pick');
+  document.body.classList.toggle('edit', m === 'edit');
+  window.scrollTo(0, 0);
+  if (m === 'edit') requestAnimationFrame(() => { resize(); frame(); });
+}
+function openEditor(push = true) {
+  const b = document.querySelector(`#shapes button[data-shape="${state.shape}"]`);
+  $('curName').textContent = b ? b.querySelector('.ic').textContent + ' ' + b.lastChild.textContent.trim() : '';
+  setMode('edit');
+  if (push && !editPushed) { try { history.pushState({ d3p: 1 }, ''); editPushed = true; } catch (e) {} }
+}
+document.querySelectorAll('#shapes button').forEach(b => b.onclick = () => { selectShape(b.dataset.shape); openEditor(); });
+$('backBtn').onclick = () => { if (editPushed) history.back(); else setMode('pick'); };
+window.addEventListener('popstate', () => { editPushed = false; setMode('pick'); });
 $('size').oninput = e => { state.size = +e.target.value; syncLabels(); rebuild(); };
 $('thick').oninput = e => { state.thick = +e.target.value; syncLabels(); rebuild(); };
 $('textSize').oninput = e => { state.textSize = +e.target.value; syncLabels(); rebuild(); };
 $('text').oninput = e => { state.text = e.target.value; rebuild(); };
-$('textStyle').onchange = e => { state.textStyle = e.target.value; rebuild(); };
+$('textStyle').onchange = e => { state.textStyle = e.target.value; syncTextColor(); rebuild(); };
 $('resetBtn').onclick = frame;
+function renderParams() {
+  const t = TEMPLATES[state.shape], box = $('paramGrid');
+  box.innerHTML = '';
+  $('paramLegend').textContent = 'Mål og valg: ' + t.name;
+  $('paramNote').textContent = t.note || '';
+  for (const p of t.params) {
+    const wrap = document.createElement('div'), id = 'p_' + p.k, lab = document.createElement('label');
+    wrap.dataset.k = p.k;
+    if (p.wide) wrap.style.gridColumn = '1 / -1';
+    lab.htmlFor = id; lab.textContent = p.label; wrap.appendChild(lab);
+    let inp;
+    if (p.type === 'sel') {
+      inp = document.createElement('select');
+      for (const [v, l] of p.opts) inp.add(new Option(l, v));
+      inp.value = state.pv[p.k];
+      inp.onchange = () => { state.pv[p.k] = inp.value; paramVis(); syncTextColor(); rebuild(); frame(); };
+    } else if (p.type === 'text') {
+      inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 20; inp.value = state.pv[p.k];
+      inp.oninput = () => { state.pv[p.k] = inp.value; syncTextColor(); rebuild(); };
+      inp.onchange = frame;
+    } else if (p.type === 'stl') {
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.stl,model/stl';
+      inp.onchange = async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        try { stlUpload = { geo: parseSTL(await file.arrayBuffer()), name: file.name }; rebuild(); frame(); }
+        catch (e) { alertBox('Kunne ikke lese filen. Bruk en STL-fil.'); }
+      };
+    } else if (p.type === 'photo') {
+      // Bilde av verktøy (A4-ark eller baseplate): forhåndsvisning, følsomhet, pensel og hjørner
+      const kind = p.kind || 'a4', plate = kind === 'plate';
+      const cur = () => plate ? plateTraceFor(Math.round(state.pv.x), Math.round(state.pv.y)) : (TR.a4 = TR.a4 || demoToolTrace());
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      const cv = document.createElement('canvas'), msg = document.createElement('p'), tools = document.createElement('div');
+      cv.className = 'tracePrev'; msg.className = 'traceMsg'; tools.className = 'traceTools';
+      tools.innerHTML = `<label class="traceSens">Følsomhet <input type="range" min="1" max="10" step="1"> <span></span></label>
+        <div class="traceBtns"><button type="button" data-m="add">✏️ Tegn til</button><button type="button" data-m="del">🧽 Visk ut</button><button type="button" data-a="size">Pensel: liten</button><button type="button" data-a="undo">↶ Angre</button><button type="button" data-a="reset">Nullstill</button><button type="button" data-a="corners">📐 Juster hjørnene</button></div>
+        <div class="traceBtns" hidden><button type="button" data-a="apply" class="on">✓ Bruk hjørnene</button><button type="button" data-a="cancel">Avbryt</button></div>`;
+      const sens = tools.querySelector('input'), sensV = tools.querySelector('span'), [rowEdit, rowCorner] = tools.querySelectorAll('.traceBtns');
+      let corners = null, drag = -1;               // hjørnemodus: fire punkter i bildets piksler
+      const refresh = () => { cur().cache = {}; rebuild(); frame(); };
+      const show = () => {
+        const tr = cur();
+        rowEdit.hidden = !!corners; rowCorner.hidden = !corners; sens.parentNode.hidden = !!corners;
+        if (corners) {
+          drawCorners(cv, tr.photo, corners, kind, tr.X, tr.Y); cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+          msg.textContent = plate ? `Dra de fire runde håndtakene til ytterhjørnene på baseplaten (${tr.X} × ${tr.Y} ruter), så de oransje linjene ligger over rutenettet. Trykk så «Bruk hjørnene».`
+            : 'Dra de fire runde håndtakene til hjørnene på A4-arket, og trykk «Bruk hjørnene».';
+          return;
+        }
+        drawToolPreview(cv, tr);
+        sens.value = tr.sens || TRACE.sens; sensV.textContent = sens.value; sens.disabled = !tr.src;
+        tools.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', traceBrush.mode === b.dataset.m));
+        tools.querySelector('[data-a="size"]').textContent = 'Pensel: ' + (traceBrush.r > 3 ? 'stor' : 'liten');
+        tools.querySelector('[data-a="undo"]').disabled = !(tr.undo && tr.undo.length);
+        tools.querySelector('[data-a="corners"]').hidden = !tr.photo;
+        cv.style.touchAction = traceBrush.mode ? 'none' : ''; cv.style.cursor = traceBrush.mode ? 'crosshair' : '';
+        const n = tr.parts || 0, hint = traceBrush.mode ? (traceBrush.mode === 'add' ? ' Tegn over det som mangler.' : ' Visk over det som ikke hører med.') : ' Mangler noe? Skru opp følsomheten eller bruk «Tegn til».';
+        const where = plate ? 'på baseplaten' : 'på arket';
+        msg.textContent = tr.demo ? (plate ? 'Eksempel: skrutrekker og fastnøkkel. Last opp et bilde av verktøyene dine liggende på baseplaten.' : 'Eksempel: en tang. Last opp ditt eget bilde for å bruke dine verktøy.')
+          : (n > 1 ? `Fant ${n} verktøy i «${tr.name}». De beholder plasseringen de har ${where}.` : n ? `Fant verktøyet i «${tr.name}».` : `Fant ingen verktøy i «${tr.name}» ennå.`) + ' Det blå felles ned.' + (plate ? ' Oransje linjer er rutenettet.' : '') + hint;
+      };
+      sens.oninput = () => { sensV.textContent = sens.value; };
+      sens.onchange = () => { const tr = cur(); if (!tr.src) return; tr.sens = +sens.value; TRACE.sens = +sens.value; segment(tr); show(); refresh(); };
+      const retrace = (ph, C, name) => {
+        const tr = cur(), o = { kind, photo: ph, corners: C, X: Math.round(state.pv.x), Y: Math.round(state.pv.y) };
+        const nt = Object.assign(traceToolImage(null, o), { name });
+        if (plate) TR.plate = nt; else TR.a4 = nt;
+      };
+      tools.onclick = e => {
+        const b = e.target.closest('button'); if (!b) return;
+        const tr = cur();
+        if (b.dataset.m) traceBrush.mode = traceBrush.mode === b.dataset.m ? null : b.dataset.m;
+        else if (b.dataset.a === 'size') traceBrush.r = traceBrush.r > 3 ? 2 : 6;
+        else if (b.dataset.a === 'undo' && tr.undo && tr.undo.length) { const u = tr.undo.pop(); tr.add = u.add; tr.del = u.del; applyEdits(tr); refresh(); }
+        else if (b.dataset.a === 'reset') { (tr.undo = tr.undo || []).push({ add: tr.add, del: tr.del }); tr.add = new Uint8Array(tr.W * tr.H); tr.del = new Uint8Array(tr.W * tr.H); applyEdits(tr); refresh(); }
+        else if (b.dataset.a === 'corners' && tr.photo) { corners = tr.corners.map(q => q.slice()); traceBrush.mode = null; }
+        else if (b.dataset.a === 'cancel') corners = null;
+        else if (b.dataset.a === 'apply' && corners) {
+          try { retrace(tr.photo, corners, tr.name); corners = null; refresh(); }
+          catch (err) { msg.textContent = err.message; return; }
+        }
+        show();
+      };
+      // Pensel: tegn til eller visk ut rett i forhåndsvisningen. I hjørnemodus: dra hjørnene.
+      let painting = false, raf = 0;
+      const pos = e => { const rc = cv.getBoundingClientRect(); return [(e.clientX - rc.left) / rc.width, (e.clientY - rc.top) / rc.height]; };
+      const paint = e => {
+        const tr = cur(), R = TRACE.res, [fx, fy] = pos(e), cx = fx * tr.W, cy = fy * tr.H, r = traceBrush.r * R;
+        const on = traceBrush.mode === 'add' ? tr.add : tr.del, off = traceBrush.mode === 'add' ? tr.del : tr.add;
+        for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(tr.H - 1, Math.ceil(cy + r)); y++)
+          for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(tr.W - 1, Math.ceil(cx + r)); x++)
+            if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) { on[y * tr.W + x] = 1; off[y * tr.W + x] = 0; }
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyEdits(tr); drawToolPreview(cv, tr); });
+      };
+      cv.onpointerdown = e => {
+        if (corners) {
+          const ph = cur().photo, [fx, fy] = pos(e), rc = cv.getBoundingClientRect(), px2 = ph.w / rc.width;
+          let best = -1, bd = 30 * px2;               // treff innen ca. 30 skjermpiksler
+          corners.forEach(([x, y], k) => { const d = Math.hypot(x - fx * ph.w, y - fy * ph.h); if (d < bd) { bd = d; best = k; } });
+          if (best < 0) return; drag = best; e.preventDefault(); cv.setPointerCapture(e.pointerId); return;
+        }
+        if (!traceBrush.mode) return;
+        const tr = cur(); e.preventDefault(); cv.setPointerCapture(e.pointerId); painting = true;
+        (tr.undo = tr.undo || []).push({ add: tr.add.slice(), del: tr.del.slice() }); if (tr.undo.length > 20) tr.undo.shift();
+        paint(e);
+      };
+      cv.onpointermove = e => {
+        if (corners && drag >= 0) {
+          const ph = cur().photo, [fx, fy] = pos(e);
+          corners[drag] = [Math.max(0, Math.min(ph.w - 1, fx * ph.w)), Math.max(0, Math.min(ph.h - 1, fy * ph.h))];
+          if (!raf) raf = requestAnimationFrame(() => { raf = 0; const tr = cur(); drawCorners(cv, tr.photo, corners, kind, tr.X, tr.Y); });
+          return;
+        }
+        if (painting) paint(e);
+      };
+      cv.onpointerup = cv.onpointercancel = () => { drag = -1; if (!painting) return; painting = false; applyEdits(cur()); show(); refresh(); };
+      inp.onchange = () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const img = new Image(), url = URL.createObjectURL(file);
+        msg.textContent = 'Leser bildet …';
+        img.onload = () => setTimeout(() => {
+          let ph = null;
+          try {
+            ph = readPhoto(img); traceBrush.mode = null;
+            retrace(ph, null, file.name);
+            if (plate) corners = cur().corners.map(q => q.slice());   // baseplaten: kunden setter hjørnene
+            show(); rebuild(); frame();
+          } catch (e) {
+            if (ph) {                                 // fant ikke arket: la kunden sette hjørnene selv
+              const C = [[ph.w * 0.12, ph.h * 0.12], [ph.w * 0.88, ph.h * 0.12], [ph.w * 0.88, ph.h * 0.88], [ph.w * 0.12, ph.h * 0.88]];
+              try { retrace(ph, C, file.name); corners = C.map(q => q.slice()); show(); rebuild(); frame(); }
+              catch (e2) { msg.textContent = e.message; }
+            } else { msg.textContent = e.message; alertBox(e.message); }
+          }
+          URL.revokeObjectURL(url);
+        }, 30);
+        img.onerror = () => alertBox('Kunne ikke lese bildet. Prøv et JPG- eller PNG-bilde.');
+        img.src = url;
+      };
+      setTimeout(show, 0); if (plate) photoShow = () => { if (!corners && cv.isConnected) show(); };
+      inp.id = id; wrap.appendChild(inp); wrap.appendChild(cv); wrap.appendChild(tools); wrap.appendChild(msg); box.appendChild(wrap);
+      continue;
+    } else if (p.type === 'file') {
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = () => { litho = { img, name: file.name }; rebuild(); frame(); };
+        img.onerror = () => alertBox('Kunne ikke lese bildet. Prøv et JPG- eller PNG-bilde.');
+        img.src = url;
+      };
+    } else {
+      inp = document.createElement('input'); inp.type = 'number'; inp.inputMode = 'decimal';
+      inp.min = p.min; inp.max = p.max; inp.step = p.step || 1; inp.value = state.pv[p.k];
+      inp.oninput = () => {
+        const v = parseFloat(String(inp.value).replace(',', '.'));
+        if (isFinite(v) && v >= p.min) { state.pv[p.k] = Math.min(v, p.max); rebuild(); }
+      };
+      inp.onchange = () => { inp.value = state.pv[p.k]; frame(); };
+    }
+    inp.id = id; wrap.appendChild(inp); box.appendChild(wrap);
+  }
+  paramVis();
+}
+function paramVis() {
+  for (const p of TEMPLATES[state.shape].params) {
+    const w = $('paramGrid').querySelector(`[data-k="${p.k}"]`);
+    if (w) w.style.display = !p.show || p.show(state.pv) ? '' : 'none';
+  }
+}
 for (const id of ['size', 'thick']) $(id).addEventListener('change', frame);
+
+/* ---------- Innebygd i designverktøyet på nettsiden: «Legg i handlekurv» ---------- */
+const EMBED = (() => { try { return window.parent !== window && window.parent.BK3D_HOST === true && typeof window.parent.BK3D_ADD === 'function'; } catch (e) { return false; } })();
+if (EMBED) {
+  const ob = document.getElementById('orderBtn');
+  ob.textContent = 'Legg i handlekurv';
+  document.getElementById('shareBtn').hidden = true;
+  ob.onclick = async () => {
+    ob.disabled = true;
+    try {
+      const buf = new Uint8Array(await stlBlob().arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      let thumb = '';
+      try {
+        renderer.render(scene, camera);
+        const src = renderer.domElement, c = document.createElement('canvas'), k = 200 / Math.max(src.width, src.height);
+        c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#f3f6f9'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+        thumb = c.toDataURL('image/jpeg', 0.8);
+      } catch (e) { /* uten miniatyr */ }
+      window.parent.BK3D_ADD({
+        name: shapeName(state.shape), summary: summary(), price: state.price ? state.price.price : null,
+        material: state.material, color: state.color[0], dims: state.dims.map(v => Math.round(v * 10) / 10),
+        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb,
+      });
+      alertBox('Lagt i handlekurven. Du kan lage flere deler eller gå tilbake og legge til vinyl.');
+    } catch (e) { alertBox('Kunne ikke legge delen i handlekurven. Prøv igjen.'); }
+    ob.disabled = false;
+  };
+}
 
 /* ---------- Render ---------- */
 function resize() {
@@ -647,6 +2807,8 @@ function resize() {
 new ResizeObserver(resize).observe(view);
 resize();
 selectShape('keychain');
+// Åpnet fra en delelenke? (#design=…)
+{ const m = location.hash.match(/design=([\w-]+)/); if (m) { applyDesign(m[1]); openEditor(false); } }
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 
 // For testing / integrasjon
