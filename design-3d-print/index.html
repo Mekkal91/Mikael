@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design for 3D-print – Bakkland Multiservice</title>
-<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, og holder, deksel eller støpeform som lages til en opplastet STL. Ligner en enkel CAD-konfigurator.">
+<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, holder, deksel eller støpeform til en opplastet STL, og plater med hull eller innlegg som følger et 3D-skann. Ligner en enkel CAD-konfigurator.">
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2330; --muted: #6b7280;
@@ -161,6 +161,7 @@
         <div class="shapes">
           <button type="button" data-shape="upload"><span class="ic">📤</span>Egen STL-fil</button>
           <button type="button" data-shape="fit"><span class="ic">🧩</span>Passende del til din STL</button>
+          <button type="button" data-shape="scan"><span class="ic">🚗</span>Del til 3D-skann (bil, dashbord)</button>
         </div>
       </div>
     </fieldset>
@@ -530,15 +531,28 @@ function measShow() {
   } else el.textContent = `Trykk på tre punkter rundt kanten av et hull eller en rund flate (${P.length} av 3). Spre dem godt.`;
 }
 const measRay = new THREE.Raycaster(), measNdc = new THREE.Vector2();
-function measPick(e) {
+function pickPoint(e) {                    // punkt på delen/skannet under fingeren, i mm (print-koordinater)
   const rc = renderer.domElement.getBoundingClientRect();
   measNdc.set((e.clientX - rc.left) / rc.width * 2 - 1, -(e.clientY - rc.top) / rc.height * 2 + 1);
   measRay.setFromCamera(measNdc, camera);
   const hit = measRay.intersectObjects([...model.children, ...ghostG.children], false)[0];
-  if (!hit) return;
+  return hit ? display.worldToLocal(hit.point.clone()) : null;
+}
+function measPick(e) {
+  const pt = pickPoint(e);
+  if (!pt) return;
   if (MEAS.pts.length >= (MEAS.mode === 'dist' ? 2 : 3)) MEAS.pts = [];
-  MEAS.pts.push(display.worldToLocal(hit.point.clone()));
+  MEAS.pts.push(pt);
   measDraw(); measShow();
+}
+let scanPickMode = null;                    // 'center' | 'hole' | 'seed': neste trykk i 3D-visningen plasserer noe på skannet
+function scanPickHit(e) {
+  const pt = pickPoint(e), pv = state.pv, m = scanPickMode;
+  if (!pt || state.shape !== 'scan') return;
+  const r = v => Math.round(v * 2) / 2;
+  if (m === 'center') { pv.offx = r(pt.x); pv.offy = r(pt.y); scanPickMode = null; renderParams(); rebuild(); frame(); }
+  else if (m === 'hole') { pv.pick = Object.assign({}, pv.pick, { holes: [...pv.pick.holes, { x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10, s: pv.hs, w: pv.hw, h: pv.hh }] }); rebuild(); }
+  else if (m === 'seed') { pv.pick = Object.assign({}, pv.pick, { seed: [pt.x, pt.y] }); scanPickMode = null; rebuild(); frame(); }
 }
 {
   const btn = document.getElementById('measureBtn'), panel = document.getElementById('mPanel'), el = renderer.domElement;
@@ -552,7 +566,7 @@ function measPick(e) {
   let down = null;
   el.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; });
   el.addEventListener('pointerup', e => {
-    if (MEAS.on && down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && Date.now() - down.t < 700) measPick(e);
+    if (down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && Date.now() - down.t < 700) { if (scanPickMode) scanPickHit(e); else if (MEAS.on) measPick(e); }
     down = null;
   });
 }
@@ -2166,7 +2180,7 @@ function fitBuild(p) {
   return fitMesh(nx, ny, X, Y, h, keep);
 }
 // Lukket mesh fra høydekart: topp, bunn (z = 0) og vegger langs kanten av området som beholdes.
-function fitMesh(nx, ny, X, Y, h, keep) {
+function fitMesh(nx, ny, X, Y, h, keep, bot = null) {
   const tris = [];
   for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = j * nx + i, b = a + 1, d = a + nx, cc = d + 1;     // a=(i,j) b=(i+1,j) cc=(i+1,j+1) d=(i,j+1)
@@ -2187,7 +2201,7 @@ function fitMesh(nx, ny, X, Y, h, keep) {
   }
   const out = new Float32Array((tris.length * 2 + walls.length * 3) * 3);
   let o = 0;
-  const put = (k, top) => { out[o++] = X(k % nx); out[o++] = Y((k / nx) | 0); out[o++] = top ? h[k] : 0; };
+  const put = (k, top) => { out[o++] = X(k % nx); out[o++] = Y((k / nx) | 0); out[o++] = top ? h[k] : bot ? bot[k] : 0; };
   for (let t = 0; t < tris.length; t += 3) { put(tris[t], 1); put(tris[t + 1], 1); put(tris[t + 2], 1); }
   for (let t = 0; t < tris.length; t += 3) { put(tris[t], 0); put(tris[t + 2], 0); put(tris[t + 1], 0); }
   for (let w = 0; w < walls.length; w += 2) {
@@ -2232,6 +2246,224 @@ Object.assign(TEMPLATES, {
     },
   },
 });
+/* ---------- Del som følger et 3D-skann (f.eks. dashbord eller koppholder i bilen) ---------- */
+// Skannet leses som et høydekart sett ovenfra (høyeste punkt i hver rute). Det gir to typer deler:
+//  - deksel/plate som legger seg oppå flaten, med hull som kunden setter ved å trykke på skannet
+//  - innlegg/lokk som fyller en åpning opp til kanten (finner kanten selv), helt eller hult
+const SCAN = { parts: new Map(), raster: null, pick: null };
+function scanDemoGeo() {                    // eksempel: buet dashbord med en koppholder senket ned i
+  const nx = 90, ny = 60, W = 180, L = 120, R = 21, cx = 40, cy = 5, depth = 38;
+  const z = (x, y) => {
+    let h = 30 + 18 * Math.cos((y / L) * Math.PI * 0.9) - 0.0006 * x * x;
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < R) h -= depth; else if (d < R + 3) h -= depth * (R + 3 - d) / 3;
+    return h;
+  };
+  const pos = [];
+  const P = (i, j) => { const x = -W / 2 + W * i / nx, y = -L / 2 + L * j / ny; return [x, y, z(x, y)]; };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g;
+}
+let scanDemo = null;
+function scanPart(p) {
+  const src = stlUpload.geo || (scanDemo = scanDemo || scanDemoGeo());
+  const key = [src.uuid, p.side, p.scale].join('|');
+  if (SCAN.parts.has(key)) return SCAN.parts.get(key);
+  const m = new THREE.Matrix4(), k = p.scale / 100;
+  const rot = { bunn: [0, 0], topp: [Math.PI, 0], foran: [Math.PI / 2, 0], bak: [-Math.PI / 2, 0], venstre: [0, -Math.PI / 2], hoyre: [0, Math.PI / 2] }[p.side] || [0, 0];
+  m.makeScale(k, k, k);
+  if (rot[0]) m.premultiply(new THREE.Matrix4().makeRotationX(rot[0]));
+  if (rot[1]) m.premultiply(new THREE.Matrix4().makeRotationY(rot[1]));
+  const pos = src.attributes.position, idx = src.index, n = idx ? idx.count : pos.count, P = new Float32Array(n * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z; }
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i++) { const a = i % 3; if (P[i] < lo[a]) lo[a] = P[i]; if (P[i] > hi[a]) hi[a] = P[i]; }
+  const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2;
+  for (let i = 0; i < P.length; i += 3) { P[i] -= cx; P[i + 1] -= cy; P[i + 2] -= lo[2]; }
+  const part = { key, pos: P, W: hi[0] - lo[0], L: hi[1] - lo[1], H: hi[2] - lo[2] };
+  SCAN.parts.clear(); SCAN.parts.set(key, part); SCAN.raster = null;
+  return part;
+}
+// Høyeste punkt på skannet i hvert rutenettpunkt innenfor vinduet (-Infinity = ikke skannet).
+function scanRaster(part, x0, y0, x1, y1, maxCells) {
+  const res = Math.max(0.25, Math.max(x1 - x0, y1 - y0) / maxCells);
+  const key = [part.key, x0, y0, x1, y1, res].map(v => typeof v === 'number' ? v.toFixed(3) : v).join('|');
+  if (SCAN.raster && SCAN.raster.key === key) return SCAN.raster;
+  const nx = Math.ceil((x1 - x0) / res) + 1, ny = Math.ceil((y1 - y0) / res) + 1;
+  const z = new Float32Array(nx * ny).fill(-Infinity), P = part.pos;
+  const splat = (x, y, zz) => { const i = Math.round(x), j = Math.round(y); if (i < 0 || j < 0 || i >= nx || j >= ny) return; const k = j * nx + i; if (zz > z[k]) z[k] = zz; };
+  for (let t = 0; t + 8 < P.length; t += 9) {
+    const ax = (P[t] - x0) / res, ay = (P[t + 1] - y0) / res, bx = (P[t + 3] - x0) / res, by = (P[t + 4] - y0) / res, cx = (P[t + 6] - x0) / res, cy = (P[t + 7] - y0) / res;
+    const mnx = Math.min(ax, bx, cx), mxx = Math.max(ax, bx, cx), mny = Math.min(ay, by, cy), mxy = Math.max(ay, by, cy);
+    if (mxx < -1 || mxy < -1 || mnx > nx || mny > ny) continue;
+    const az = P[t + 2], bz = P[t + 5], cz = P[t + 8];
+    splat(ax, ay, az); splat(bx, by, bz); splat(cx, cy, cz);
+    const i0 = Math.max(0, Math.ceil(mnx)), i1 = Math.min(nx - 1, Math.floor(mxx)), j0 = Math.max(0, Math.ceil(mny)), j1 = Math.min(ny - 1, Math.floor(mxy));
+    if (i0 > i1 || j0 > j1) continue;
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(d) < 1e-12) continue;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const l1 = ((by - cy) * (i - cx) + (cx - bx) * (j - cy)) / d, l2 = ((cy - ay) * (i - cx) + (ax - cx) * (j - cy)) / d, l3 = 1 - l1 - l2;
+      if (l1 < -1e-7 || l2 < -1e-7 || l3 < -1e-7) continue;
+      const zz = l1 * az + l2 * bz + l3 * cz, k = j * nx + i;
+      if (zz > z[k]) z[k] = zz;
+    }
+  }
+  // Små hull i skannet (innesluttet av skannet flate) fylles med laveste kant rundt hullet
+  const seen = new Uint8Array(nx * ny), q = [];
+  for (let s = 0; s < nx * ny; s++) {
+    if (z[s] !== -Infinity || seen[s]) continue;
+    const comp = [s]; seen[s] = 1; let edge = false, lowest = Infinity;
+    for (let h = 0; h < comp.length; h++) {
+      const k = comp[h], i = k % nx, j = (k / nx) | 0;
+      if (i === 0 || j === 0 || i === nx - 1 || j === ny - 1) edge = true;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+        const kk = jj * nx + ii;
+        if (z[kk] === -Infinity) { if (!seen[kk]) { seen[kk] = 1; comp.push(kk); } } else if (z[kk] < lowest) lowest = z[kk];
+      }
+    }
+    if (!edge && comp.length < nx * ny * 0.05 && lowest < Infinity) for (const k of comp) z[k] = lowest;
+  }
+  return (SCAN.raster = { key, res, x0, y0, nx, ny, z });
+}
+// Største verdi innen radius r (mm) rundt hvert punkt (skannet flate + klaring i alle retninger).
+function maxFilter(z, nx, ny, res, r) {
+  const rc = Math.ceil(r / res), offs = [];
+  for (let dy = -rc; dy <= rc; dy++) for (let dx = -rc; dx <= rc; dx++) if ((dx * dx + dy * dy) * res * res <= r * r) offs.push(dx, dy);
+  const out = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let m = -Infinity;
+    if (z[j * nx + i] !== -Infinity) for (let o = 0; o < offs.length; o += 2) {
+      const ii = i + offs[o], jj = j + offs[o + 1];
+      if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+      const v = z[jj * nx + ii]; if (v > m) m = v;
+    }
+    out[j * nx + i] = m;
+  }
+  return out;
+}
+function scanCover(p) {
+  SCAN.last = null;
+  const part = scanPart(p), c = p.clear, a = p.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const hw = p.w / 2, hl = p.l / 2, ex = Math.abs(ca) * hw + Math.abs(sa) * hl + 2, ey = Math.abs(sa) * hw + Math.abs(ca) * hl + 2;
+  const R = scanRaster(part, p.offx - ex, p.offy - ey, p.offx + ex, p.offy + ey, 200), res = R.res, nx = R.nx, ny = R.ny, N = nx * ny;
+  const B = maxFilter(R.z, nx, ny, res, c + 0.5 * res);
+  const bot = new Float32Array(N), top = new Float32Array(N), keep = new Uint8Array(N);
+  const rad = Math.min(4, hw, hl), holes = (p.pick && p.pick.holes) || [];
+  let any = 0;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, x = R.x0 + i * res, y = R.y0 + j * res;
+    if (B[k] === -Infinity) continue;
+    const u = (x - p.offx) * ca + (y - p.offy) * sa, v = -(x - p.offx) * sa + (y - p.offy) * ca;
+    let inside;
+    if (p.shape === 'oval') inside = (u / hw) ** 2 + (v / hl) ** 2 <= 1;
+    else { const qx = Math.abs(u) - (hw - rad), qy = Math.abs(v) - (hl - rad); inside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad <= 0; }
+    if (!inside) continue;
+    for (const h of holes) {
+      const hu = (x - h.x) * ca + (y - h.y) * sa, hv = -(x - h.x) * sa + (y - h.y) * ca;
+      if (h.s === 'rund' ? Math.hypot(hu, hv) <= h.w / 2 : Math.abs(hu) <= h.w / 2 && Math.abs(hv) <= h.h / 2) { inside = false; break; }
+    }
+    if (!inside) continue;
+    bot[k] = B[k] + c; top[k] = bot[k] + p.t; keep[k] = 1; any++;
+  }
+  if (!any) throw new Error('Platen ligger utenfor skannet. Trykk «Flytt platen» og så på skannet.');
+  return fitMesh(nx, ny, i => R.x0 + i * res, j => R.y0 + j * res, top, keep, bot);
+}
+function scanInsert(p) {
+  const part = scanPart(p), c = p.clear, pad = 3;
+  const R = scanRaster(part, -part.W / 2 - pad, -part.L / 2 - pad, part.W / 2 + pad, part.L / 2 + pad, 220), res = R.res, nx = R.nx, ny = R.ny, N = nx * ny, z = R.z;
+  // Hvor høyt kan vann stå i hver rute før det renner over kanten? (prioritetsfylling fra utkanten)
+  const spill = new Float32Array(N).fill(Infinity), heap = [];
+  const push = (k, lv) => { heap.push([lv, k]); let i = heap.length - 1; while (i) { const pp = (i - 1) >> 1; if (heap[pp][0] <= heap[i][0]) break; [heap[pp], heap[i]] = [heap[i], heap[pp]]; i = pp; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i; if (z[k] === -Infinity) continue;
+    let edge = i === 0 || j === 0 || i === nx - 1 || j === ny - 1;
+    for (const [di, dj] of nb) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < nx && jj < ny && z[jj * nx + ii] === -Infinity) edge = true; }
+    if (edge) { spill[k] = z[k]; push(k, z[k]); }
+  }
+  while (heap.length) {
+    const [lv, k] = pop(); if (lv > spill[k]) continue;
+    const i = k % nx, j = (k / nx) | 0;
+    for (const [di, dj] of nb) {
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+      const kk = jj * nx + ii; if (z[kk] === -Infinity) continue;
+      const l2 = Math.max(lv, z[kk]); if (l2 < spill[kk]) { spill[kk] = l2; push(kk, l2); }
+    }
+  }
+  // Åpningen: punktet kunden trykket på, ellers det dypeste stedet i skannet
+  let seed = -1;
+  const sp = p.pick && p.pick.seed;
+  if (sp) { const i = Math.round((sp[0] - R.x0) / res), j = Math.round((sp[1] - R.y0) / res); if (i >= 0 && j >= 0 && i < nx && j < ny && z[j * nx + i] > -Infinity) seed = j * nx + i; }
+  if (seed < 0) { let best = 0; for (let k = 0; k < N; k++) if (z[k] > -Infinity && spill[k] - z[k] > best) { best = spill[k] - z[k]; seed = k; } }
+  if (seed < 0 || spill[seed] - z[seed] < 2) throw new Error('Fant ingen åpning der. Trykk «Velg åpningen» og så midt i åpningen på skannet.');
+  const rim = spill[seed], top = rim + p.rimoff, fillTo = Math.min(rim, top);
+  const B = maxFilter(z, nx, ny, res, c + 0.5 * res), bot = new Float32Array(N), keep = new Uint8Array(N);
+  for (let k = 0; k < N; k++) bot[k] = B[k] + c;
+  const ok = k => B[k] > -Infinity && bot[k] < fillTo - 1;
+  if (!ok(seed)) throw new Error('Åpningen er for grunn eller for smal med denne klaringen.');
+  const st = [seed]; keep[seed] = 1;
+  while (st.length) {
+    const k = st.pop(), i = k % nx, j = (k / nx) | 0;
+    for (const [di, dj] of nb) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue; const kk = jj * nx + ii; if (!keep[kk] && ok(kk)) { keep[kk] = 1; st.push(kk); } }
+  }
+  const T = new Float32Array(N).fill(top);
+  if (p.hollow === 'ja') {           // hult: vegg rundt, bunn som følger skannet, åpent opp
+    const out = new Uint8Array(N); for (let k = 0; k < N; k++) out[k] = keep[k] ? 0 : 1;
+    const d2 = edt2(out, nx, ny), lim = p.wall / res;
+    for (let k = 0; k < N; k++) if (keep[k] && d2[k] > lim * lim) T[k] = Math.min(top, bot[k] + p.floor);
+  }
+  SCAN.last = { rim, depth: rim - z[seed], auto: !sp };
+  return fitMesh(nx, ny, i => R.x0 + i * res, j => R.y0 + j * res, T, keep, bot);
+}
+function scanGhost(p) {
+  const part = scanPart(p), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(part.pos.slice(), 3)); g.computeVertexNormals();
+  return g;
+}
+
+Object.assign(TEMPLATES, {
+  scan: {
+    name: 'Del til et 3D-skann', params: [
+      { k: 'stl', label: 'Velg 3D-skann (STL)', type: 'stl', wide: true },
+      { k: 'kind', label: 'Hva skal lages', type: 'sel', opts: [['cover', 'Deksel / plate oppå flaten'], ['insert', 'Innlegg / lokk i en åpning']], def: 'cover' },
+      { k: 'side', label: 'Skannet vender opp med', type: 'sel', opts: [['bunn', 'Som i filen'], ['topp', 'Snudd opp ned'], ['foran', 'Forsiden opp'], ['bak', 'Baksiden opp'], ['venstre', 'Venstre side opp'], ['hoyre', 'Høyre side opp']], def: 'bunn' },
+      { k: 'pick', label: 'Plassering', type: 'scanpick', wide: true, def: { holes: [], seed: null } },
+      { k: 'w', label: 'Bredde på platen (mm)', min: 10, max: 400, def: 90, show: p => p.kind === 'cover' },
+      { k: 'l', label: 'Dybde på platen (mm)', min: 10, max: 400, def: 60, show: p => p.kind === 'cover' },
+      { k: 'shape', label: 'Form', type: 'sel', opts: [['rect', 'Avrundet firkant'], ['oval', 'Oval / rund']], def: 'rect', show: p => p.kind === 'cover' },
+      { k: 'rot', label: 'Vri platen (grader)', min: -180, max: 180, def: 0, show: p => p.kind === 'cover' },
+      { k: 'offx', label: 'Flytt sideveis (mm)', min: -1000, max: 1000, step: 0.5, def: -20, show: p => p.kind === 'cover' },
+      { k: 'offy', label: 'Flytt forover/bakover (mm)', min: -1000, max: 1000, step: 0.5, def: 0, show: p => p.kind === 'cover' },
+      { k: 't', label: 'Tykkelse (mm)', min: 1, max: 15, step: 0.1, def: 2.5, show: p => p.kind === 'cover' },
+      { k: 'hs', label: 'Nye hull', type: 'sel', opts: [['rund', 'Runde'], ['firk', 'Firkantede']], def: 'rund', show: p => p.kind === 'cover' },
+      { k: 'hw', label: 'Hullbredde / Ø (mm)', min: 2, max: 150, step: 0.5, def: 20, show: p => p.kind === 'cover' },
+      { k: 'hh', label: 'Hullhøyde (mm)', min: 2, max: 150, step: 0.5, def: 12, show: p => p.kind === 'cover' && p.hs === 'firk' },
+      { k: 'rimoff', label: 'Toppen over kanten (mm, minus = under)', min: -60, max: 60, step: 0.5, def: 0, show: p => p.kind === 'insert' },
+      { k: 'hollow', label: 'Hul (kopp / adapter)', type: 'sel', opts: [['nei', 'Nei, massiv'], ['ja', 'Ja, åpen opp']], def: 'nei', show: p => p.kind === 'insert' },
+      { k: 'wall', label: 'Vegg (mm)', min: 1.2, max: 20, step: 0.1, def: 2, show: p => p.kind === 'insert' && p.hollow === 'ja' },
+      { k: 'floor', label: 'Bunn (mm)', min: 0.8, max: 20, step: 0.1, def: 2, show: p => p.kind === 'insert' && p.hollow === 'ja' },
+      { k: 'clear', label: 'Klaring mot skannet (mm)', min: 0, max: 3, step: 0.05, def: 0.4 },
+      { k: 'ghost', label: 'Vis skannet', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
+      { k: 'scale', label: 'Skala på skannet (%)', min: 1, max: 10000, def: 100 },
+    ],
+    note: 'Last opp et 3D-skann (STL) av for eksempel dashbordet eller en koppholder. Deksel: platen legger seg oppå flaten og følger formen; flytt den og sett hull til brytere ved å trykke på skannet. Innlegg: fyller en åpning opp til kanten (kanten finnes automatisk), massivt eller hult som en kopp/adapter. Skannet vises i oransje og blir ikke printet. Undersiden følger skannet, så delen printes vanligvis med støtte. Sjekk målene med «📏 Mål» (noen skannere lagrer i cm eller m: bruk skala). Uten fil vises et eksempel.',
+    build(p) {
+      const out = [];
+      try { out.push([p.kind === 'insert' ? scanInsert(p) : scanCover(p)]); SCAN.err = ''; }
+      catch (e) { SCAN.err = e.message; out.push([new THREE.SphereGeometry(0.01)]); }
+      if (p.ghost === 'ja' || SCAN.err) out.push([scanGhost(p), 'ghost']);
+      if (scanPickShow) setTimeout(scanPickShow, 0);
+      return out;
+    },
+  },
+});
+let scanPickShow = null;
 const TEMPLATE_LIST = Object.keys(TEMPLATES);
 
 /* ---------- Bygg modell ---------- */
@@ -2461,6 +2693,7 @@ function templateLines() {
   return t.params.filter(p => !p.show || p.show(state.pv)).map(p => {
     const v = state.pv[p.k];
     if (p.type === 'stl') return `Fil: ${stlUpload.name || '(ingen fil valgt)'}`;
+    if (p.type === 'scanpick') return state.pv.kind === 'insert' ? `Åpning: ${v.seed ? 'valgt på skannet' : 'funnet automatisk'}` : `Hull: ${v.holes.length ? v.holes.map(h => h.s === 'rund' ? 'Ø ' + f(h.w) : f(h.w) + ' × ' + f(h.h)).join(', ') + ' mm' : 'ingen'}`;
     if (p.type === 'photo') { const a = state.gfAuto || {}, t = p.kind === 'plate' ? TR.plate : TR.a4; return `Verktøy${p.kind === 'plate' ? ' på baseplate' : ''}: ${t && !t.demo ? t.name + (t.parts > 1 ? ` (${t.parts} stk.)` : '') : 'eksempel'}${a.X ? ` · boks ${a.X} × ${a.Y} ruter, ${a.u} enheter høy` : ''}`; }
     if (p.type === 'file') return `${p.label}: ${litho.img ? (litho.name || 'lastet opp') + ' (ligger i 3D-filen)' : 'eksempelbilde'}`;
     if (p.type === 'sel') return `${p.label}: ${(p.opts.find(o => o[0] === String(v)) || [0, v])[1]}`;
@@ -2557,7 +2790,7 @@ function syncLabels() {
   $('textSizeVal').textContent = `${state.textSize} %`;
 }
 function selectShape(shape, refit = true) {
-  state.shape = shape;
+  state.shape = shape; scanPickMode = null;
   const tpl = TEMPLATES[shape];
   if (tpl) {
     state.pvAll[shape] = state.pvAll[shape] || Object.fromEntries(tpl.params.filter(p => 'def' in p).map(p => [p.k, p.def]));
@@ -2624,6 +2857,39 @@ function renderParams() {
         try { stlUpload = { geo: parseSTL(await file.arrayBuffer()), name: file.name }; rebuild(); frame(); }
         catch (e) { alertBox('Kunne ikke lese filen. Bruk en STL-fil.'); }
       };
+    } else if (p.type === 'scanpick') {
+      // Knapper for å plassere platen, hull og åpning ved å trykke på skannet
+      const tools = document.createElement('div'), msg = document.createElement('p');
+      tools.className = 'traceTools'; msg.className = 'traceMsg';
+      const f = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+      const show = () => {
+        const pv = state.pv, cover = pv.kind !== 'insert', n = pv.pick.holes.length;
+        tools.innerHTML = cover
+          ? '<div class="traceBtns"><button type="button" data-a="center">📍 Flytt platen</button><button type="button" data-a="hole">⭕ Legg til hull</button><button type="button" data-a="undo">↶ Fjern siste hull</button><button type="button" data-a="clear">Fjern alle hull</button></div>'
+          : '<div class="traceBtns"><button type="button" data-a="seed">📍 Velg åpningen</button><button type="button" data-a="auto">Finn selv</button></div>';
+        tools.querySelectorAll('[data-a]').forEach(b => b.setAttribute('aria-pressed', scanPickMode === b.dataset.a));
+        if (cover) { tools.querySelector('[data-a="undo"]').disabled = !n; tools.querySelector('[data-a="clear"]').disabled = !n; }
+        else tools.querySelector('[data-a="auto"]').disabled = !pv.pick.seed;
+        msg.textContent = SCAN.err ? SCAN.err
+          : scanPickMode === 'center' ? 'Trykk på skannet der midten av platen skal være.'
+          : scanPickMode === 'hole' ? `Trykk på platen der hullet skal være (${pv.hs === 'rund' ? 'Ø ' + f(pv.hw) : f(pv.hw) + ' × ' + f(pv.hh)} mm). Du kan sette flere. Trykk «Legg til hull» igjen for å slutte.`
+          : scanPickMode === 'seed' ? 'Trykk midt i åpningen på skannet.'
+          : cover ? `${n ? n + ' hull på platen.' : 'Ingen hull ennå.'} Trykk på en knapp og så på 3D-visningen. Dra som vanlig for å snu.`
+          : SCAN.last ? `Fant ${SCAN.last.auto ? 'den dypeste åpningen' : 'åpningen du valgte'}: ca. ${f(SCAN.last.depth)} mm dyp. Innlegget fylles opp til kanten${state.pv.rimoff ? ` ${state.pv.rimoff > 0 ? '+' : ''}${f(state.pv.rimoff)} mm` : ''}.` : '';
+      };
+      tools.onclick = e => {
+        const b = e.target.closest('button'); if (!b) return;
+        const a = b.dataset.a, pv = state.pv;
+        if (a === 'undo') { pv.pick = Object.assign({}, pv.pick, { holes: pv.pick.holes.slice(0, -1) }); rebuild(); }
+        else if (a === 'clear') { pv.pick = Object.assign({}, pv.pick, { holes: [] }); rebuild(); }
+        else if (a === 'auto') { pv.pick = Object.assign({}, pv.pick, { seed: null }); scanPickMode = null; rebuild(); frame(); }
+        else { scanPickMode = scanPickMode === a ? null : a; if (scanPickMode && MEAS.on) document.getElementById('measureBtn').click(); }
+        show();
+      };
+      scanPickShow = () => { if (tools.isConnected) show(); };
+      show();
+      wrap.appendChild(tools); wrap.appendChild(msg); box.appendChild(wrap);
+      continue;
     } else if (p.type === 'photo') {
       // Bilde av verktøy (A4-ark eller baseplate): forhåndsvisning, følsomhet, pensel og hjørner
       const kind = p.kind || 'a4', plate = kind === 'plate';
