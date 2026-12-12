@@ -2438,7 +2438,7 @@ Object.assign(TEMPLATES, {
       { k: 'l', label: 'Dybde på platen (mm)', min: 10, max: 400, def: 60, show: p => p.kind === 'cover' },
       { k: 'shape', label: 'Form', type: 'sel', opts: [['rect', 'Avrundet firkant'], ['oval', 'Oval / rund']], def: 'rect', show: p => p.kind === 'cover' },
       { k: 'rot', label: 'Vri platen (grader)', min: -180, max: 180, def: 0, show: p => p.kind === 'cover' },
-      { k: 'offx', label: 'Flytt sideveis (mm)', min: -1000, max: 1000, step: 0.5, def: -20, show: p => p.kind === 'cover' },
+      { k: 'offx', label: 'Flytt sideveis (mm)', min: -1000, max: 1000, step: 0.5, def: -40, show: p => p.kind === 'cover' },
       { k: 'offy', label: 'Flytt forover/bakover (mm)', min: -1000, max: 1000, step: 0.5, def: 0, show: p => p.kind === 'cover' },
       { k: 't', label: 'Tykkelse (mm)', min: 1, max: 15, step: 0.1, def: 2.5, show: p => p.kind === 'cover' },
       { k: 'hs', label: 'Nye hull', type: 'sel', opts: [['rund', 'Runde'], ['firk', 'Firkantede']], def: 'rund', show: p => p.kind === 'cover' },
@@ -2864,6 +2864,7 @@ function renderParams() {
       const f = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
       const show = () => {
         const pv = state.pv, cover = pv.kind !== 'insert', n = pv.pick.holes.length;
+        if (scanPickMode && cover === (scanPickMode === 'seed')) scanPickMode = null;
         tools.innerHTML = cover
           ? '<div class="traceBtns"><button type="button" data-a="center">📍 Flytt platen</button><button type="button" data-a="hole">⭕ Legg til hull</button><button type="button" data-a="undo">↶ Fjern siste hull</button><button type="button" data-a="clear">Fjern alle hull</button></div>'
           : '<div class="traceBtns"><button type="button" data-a="seed">📍 Velg åpningen</button><button type="button" data-a="auto">Finn selv</button></div>';
