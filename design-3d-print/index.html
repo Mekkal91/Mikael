@@ -1765,23 +1765,42 @@ function snowflakeParts(S, t, z0 = 0) {
   return out;
 }
 let stlUpload = { geo: null, name: '' };
-function parseSTL(buf) {
-  const dv = new DataView(buf), n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
-  const pos = [];
-  if (n && 84 + n * 50 === buf.byteLength) {
-    for (let i = 0; i < n; i++) { const o = 84 + i * 50 + 12; for (let k = 0; k < 9; k++) pos.push(dv.getFloat32(o + k * 4, true)); }
+// Leser STL (binær eller tekst) og OBJ. Tåler binærfiler med ekstra bytes på slutten og store skannfiler.
+function parseSTL(buf, name = '') {
+  const len = buf.byteLength, dv = new DataView(buf), n = len >= 84 ? dv.getUint32(80, true) : 0;
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(len, 1024)));
+  const isObj = /\.obj$/i.test(name) || /^\s*(#.*\n\s*)*(v|mtllib|o|g)\s/m.test(head) && !/^\s*solid/.test(head);
+  const asciiStl = /^\s*solid/.test(head) && /facet|endsolid/.test(head);
+  let pos;
+  if (!isObj && n && 84 + n * 50 <= len && (84 + n * 50 === len || !asciiStl)) {
+    pos = new Float32Array(n * 9);
+    for (let i = 0; i < n; i++) { const o = 84 + i * 50 + 12; for (let k = 0; k < 9; k++) pos[i * 9 + k] = dv.getFloat32(o + k * 4, true); }
+  } else if (isObj) {
+    const txt = new TextDecoder().decode(buf), V = [], out = [];
+    for (const line of txt.split('\n')) {
+      if (line.startsWith('v ')) { const a = line.trim().split(/\s+/); V.push(+a[1], +a[2], +a[3]); }
+      else if (line.startsWith('f ')) {
+        const ids = line.trim().split(/\s+/).slice(1).map(t => { const k = parseInt(t, 10); return k < 0 ? V.length / 3 + k : k - 1; });
+        for (let t = 1; t + 1 < ids.length; t++) for (const k of [ids[0], ids[t], ids[t + 1]]) out.push(V[k * 3], V[k * 3 + 1], V[k * 3 + 2]);
+      }
+    }
+    pos = new Float32Array(out);
   } else {
-    const txt = new TextDecoder().decode(buf), re = /vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g;
-    let m; while ((m = re.exec(txt))) pos.push(+m[1], +m[2], +m[3]);
+    const txt = new TextDecoder().decode(buf), re = /vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g, out = [];
+    let m; while ((m = re.exec(txt))) out.push(+m[1], +m[2], +m[3]);
+    pos = new Float32Array(out);
   }
-  if (pos.length < 9) throw new Error('Fant ingen trekanter i filen');
+  if (pos.length < 9 || !pos.every(Number.isFinite)) throw new Error('Fant ingen trekanter i filen. Bruk en STL- eller OBJ-fil.');
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.computeVertexNormals(); g.computeBoundingBox();
   const b = g.boundingBox;
   g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+  g.computeBoundingBox();
   return g;
 }
+// iPhone/iPad kjenner ikke filtypen .stl og gråer ut filene hvis vi ber om den: der godtas alle filer.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 Object.assign(TEMPLATES, {
   pettag: {
@@ -2048,7 +2067,7 @@ Object.assign(TEMPLATES, {
   upload: {
     name: 'Egen STL-fil', params: [
       { k: 'stl', label: 'Velg STL-fil', type: 'stl', wide: true },
-      { k: 'scale', label: 'Skala (%)', min: 1, max: 1000, def: 100 },
+      { k: 'scale', label: 'Skala (%)', min: 1, max: 100000, def: 100 },
     ],
     note: 'Last opp din egen 3D-fil (STL), velg materiale og farge og send bestilling. Trykk «📏 Mål» oppe til høyre for å måle avstander og hull på delen.',
     build(p) {
@@ -2237,7 +2256,7 @@ Object.assign(TEMPLATES, {
       { k: 'outer', label: 'Ytterform', type: 'sel', opts: [['boks', 'Avrundet boks'], ['form', 'Følger formen']], def: 'boks' },
       { k: 'grip', label: 'Gripespor', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei', show: p => p.kind !== 'form' },
       { k: 'ghost', label: 'Vis delen din', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
-      { k: 'scale', label: 'Skala på delen (%)', min: 1, max: 1000, def: 100 },
+      { k: 'scale', label: 'Skala på delen (%)', min: 1, max: 100000, def: 100 },
     ],
     note: 'Last opp delen du har (STL). Den trykkes ned i en blokk, og du får en lomme som passer med klaringen rundt: en holder eller et innlegg, et deksel som tres over toppen, eller en åpen støpeform. Lommen har rette vegger ovenfra, så delen kan legges rett ned i den. Delen din vises i oransje og blir ikke printet. Dekselet vises med åpningen opp, slik det printes. Uten fil vises et eksempel (fjernkontroll). Bruk «📏 Mål» for å måle delen.',
     build(p) {
@@ -2431,7 +2450,7 @@ function scanGhost(p) {
 Object.assign(TEMPLATES, {
   scan: {
     name: 'Del til et 3D-skann', params: [
-      { k: 'stl', label: 'Velg 3D-skann (STL)', type: 'stl', wide: true },
+      { k: 'stl', label: 'Velg 3D-skann (STL eller OBJ)', type: 'stl', wide: true },
       { k: 'kind', label: 'Hva skal lages', type: 'sel', opts: [['cover', 'Deksel / plate oppå flaten'], ['insert', 'Innlegg / lokk i en åpning']], def: 'cover' },
       { k: 'side', label: 'Skannet vender opp med', type: 'sel', opts: [['bunn', 'Som i filen'], ['topp', 'Snudd opp ned'], ['foran', 'Forsiden opp'], ['bak', 'Baksiden opp'], ['venstre', 'Venstre side opp'], ['hoyre', 'Høyre side opp']], def: 'bunn' },
       { k: 'pick', label: 'Plassering', type: 'scanpick', wide: true, def: { holes: [], seed: null } },
@@ -2451,7 +2470,7 @@ Object.assign(TEMPLATES, {
       { k: 'floor', label: 'Bunn (mm)', min: 0.8, max: 20, step: 0.1, def: 2, show: p => p.kind === 'insert' && p.hollow === 'ja' },
       { k: 'clear', label: 'Klaring mot skannet (mm)', min: 0, max: 3, step: 0.05, def: 0.4 },
       { k: 'ghost', label: 'Vis skannet', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
-      { k: 'scale', label: 'Skala på skannet (%)', min: 1, max: 10000, def: 100 },
+      { k: 'scale', label: 'Skala på skannet (%)', min: 1, max: 100000, def: 100 },
     ],
     note: 'Last opp et 3D-skann (STL) av for eksempel dashbordet eller en koppholder. Deksel: platen legger seg oppå flaten og følger formen; flytt den og sett hull til brytere ved å trykke på skannet. Innlegg: fyller en åpning opp til kanten (kanten finnes automatisk), massivt eller hult som en kopp/adapter. Skannet vises i oransje og blir ikke printet. Undersiden følger skannet, så delen printes vanligvis med støtte. Sjekk målene med «📏 Mål» (noen skannere lagrer i cm eller m: bruk skala). Uten fil vises et eksempel.',
     build(p) {
@@ -2948,7 +2967,7 @@ function renderParams() {
     const wrap = document.createElement('div'), id = 'p_' + p.k, lab = document.createElement('label');
     wrap.dataset.k = p.k;
     if (p.wide) wrap.style.gridColumn = '1 / -1';
-    lab.htmlFor = id; lab.textContent = p.label; wrap.appendChild(lab);
+    lab.htmlFor = id; lab.textContent = p.label + (p.type === 'stl' && stlUpload.name ? ` – lastet: ${stlUpload.name}` : p.type === 'svgfile' && svgUpload.name ? ` – lastet: ${svgUpload.name}` : ''); wrap.appendChild(lab);
     let inp;
     if (p.type === 'sel') {
       inp = document.createElement('select');
@@ -2960,7 +2979,7 @@ function renderParams() {
       inp.oninput = () => { state.pv[p.k] = inp.value; syncTextColor(); rebuild(); };
       inp.onchange = frame;
     } else if (p.type === 'stl') {
-      inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.stl,model/stl,.svg,image/svg+xml';
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = IOS ? '' : '.stl,.obj,model/stl,.svg,image/svg+xml';
       inp.onchange = async () => {
         const file = inp.files && inp.files[0];
         if (!file) return;
@@ -2969,8 +2988,22 @@ function renderParams() {
           catch (e) { alertBox(e.message); }
           return;
         }
-        try { stlUpload = { geo: parseSTL(await file.arrayBuffer()), name: file.name }; rebuild(); frame(); }
-        catch (e) { alertBox('Kunne ikke lese filen. Bruk en STL-fil.'); }
+        showStatus(`Leser «${file.name}» (${(file.size / 1e6).toFixed(1).replace('.', ',')} MB) …`);
+        await new Promise(r => setTimeout(r, 50));
+        try {
+          const geo = parseSTL(await file.arrayBuffer(), file.name);
+          stlUpload = { geo, name: file.name };
+          const b = geo.boundingBox, size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z), pv = state.pv;
+          let note = '';
+          if ('scale' in pv) {
+            pv.scale = 100;
+            if (size < 3) { pv.scale = 100000; note = ' Filen ser ut til å være i meter, så skalaen er satt til 100 000 %.'; }
+          }
+          if (state.shape === 'scan') { pv.offx = 0; pv.offy = 0; pv.pick = { holes: [], seed: null }; scanPickMode = null; }
+          renderParams(); rebuild(); frame();
+          const tris = geo.attributes.position.count / 3, f = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+          alertBox(`Lastet inn ${tris.toLocaleString('nb-NO')} trekanter, ca. ${f(size * pv.scale / 100 || size)} mm på det lengste.${note}${state.shape === 'scan' && SCAN.err ? ' ' + SCAN.err : ''}`);
+        } catch (e) { console.error(e); alertBox(e.message && /trekanter/.test(e.message) ? e.message : 'Kunne ikke lese filen (' + (e.message || e) + '). Bruk en STL- eller OBJ-fil.'); }
       };
     } else if (p.type === 'svgfile') {
       inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,image/svg+xml';
