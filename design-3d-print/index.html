@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design for 3D-print – Bakkland Multiservice</title>
-<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, holder, deksel eller støpeform til en opplastet STL, og plater med hull eller innlegg som følger et 3D-skann. Ligner en enkel CAD-konfigurator.">
+<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, holder, deksel eller støpeform til en opplastet STL, plater med hull eller innlegg som følger et 3D-skann, og 3D-logoer fra SVG-filer. Ligner en enkel CAD-konfigurator.">
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2330; --muted: #6b7280;
@@ -160,6 +160,7 @@
         <p class="grp">Har du din egen fil?</p>
         <div class="shapes">
           <button type="button" data-shape="upload"><span class="ic">📤</span>Egen STL-fil</button>
+          <button type="button" data-shape="svglogo"><span class="ic">✒️</span>Logo fra SVG-fil</button>
           <button type="button" data-shape="fit"><span class="ic">🧩</span>Passende del til din STL</button>
           <button type="button" data-shape="scan"><span class="ic">🚗</span>Del til 3D-skann (bil, dashbord)</button>
         </div>
@@ -2464,6 +2465,114 @@ Object.assign(TEMPLATES, {
   },
 });
 let scanPickShow = null;
+/* ---------- Logo fra SVG-fil: fylte former i SVG-en blir 3D ---------- */
+let svgUpload = { name: '', polys: null };
+const SVG_DEMO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><path d="M8 52 L30 8 L52 52 Z M22 42 L38 42 L30 25 Z"/><circle cx="88" cy="30" r="24"/><circle cx="88" cy="30" r="10" fill="#fff"/><rect x="83" y="2" width="10" height="56" fill="#000"/></svg>';
+// Leser SVG-en med nettleserens egen SVG-motor og sampler hver fylt form til polygoner (SVG-koordinater).
+function svgPolys(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) throw new Error('Kunne ikke lese SVG-filen.');
+  const svg = document.importNode(root, true);
+  // Bare geometri: ingen skript, lenker, bilder eller eksterne referanser
+  svg.querySelectorAll('script, foreignObject, image, a, style[href], iframe').forEach(n => n.remove());
+  for (const el of [svg, ...svg.querySelectorAll('*')]) for (const at of [...el.attributes]) {
+    const v = at.value.trim().toLowerCase();
+    if (/^on/i.test(at.name) || ((at.name === 'href' || at.name === 'xlink:href') && !v.startsWith('#'))) el.removeAttribute(at.name);
+  }
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:-10000px;top:0;width:800px;height:800px;overflow:hidden;visibility:hidden;pointer-events:none';
+  if (!svg.getAttribute('width') && !svg.getAttribute('viewBox')) { svg.setAttribute('width', '800'); svg.setAttribute('height', '800'); }
+  host.appendChild(svg); document.body.appendChild(host);
+  const polys = [];
+  try {
+    let bb = { width: 100, height: 100 };
+    try { bb = svg.getBBox(); } catch (e) {}
+    const step = Math.max(bb.width, bb.height, 1) / 700;
+    for (const el of svg.querySelectorAll('path, rect, circle, ellipse, polygon')) {
+      if (el.closest('defs, clipPath, mask, symbol, pattern, marker')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.fill === 'none' || cs.fill === 'transparent' || +cs.fillOpacity === 0) continue;
+      let len = 0; try { len = el.getTotalLength(); } catch (e) {}
+      if (!(len > 0)) continue;
+      const m = el.getCTM(), n = Math.max(24, Math.min(6000, Math.ceil(len / step))), ds = len / n;
+      const white = /^(#fff(fff)?|white|rgb\(255, 255, 255\))$/i.test(cs.fill.trim());
+      let cur = [], prev = null;
+      const flush = () => { if (cur.length >= 3) polys.push({ pts: cur, white }); cur = []; };
+      for (let i = 0; i <= n; i++) {
+        const q = el.getPointAtLength(Math.min(len, i * ds));
+        if (prev && Math.hypot(q.x - prev.x, q.y - prev.y) > ds * 3) flush();  // ny delsti («M»)
+        prev = q;
+        const t = m ? new DOMPoint(q.x, q.y).matrixTransform(m) : q;
+        cur.push(new THREE.Vector2(t.x, -t.y));   // SVG har y nedover
+      }
+      flush();
+    }
+  } finally { host.remove(); }
+  if (!polys.length) throw new Error('Fant ingen fylte former i SVG-filen. Har logoen bare streker? Gjør strekene om til fyll (Inkscape: Sti → Strek til sti), eller send filen til oss.');
+  return polys;
+}
+const pipPoly = (p, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+// Polygonene blir former med hull (partall/oddetall-regel: en form inni en form er et hull). Hvite former regnes som hull.
+function svgShapes(polys, W, mirror) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of polys) for (const v of p.pts) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+  const k = W / Math.max(x1 - x0, 1e-6), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const rings = polys.map(p => {
+    const pts = G.cleanPts(p.pts.map(v => new THREE.Vector2((mirror ? -1 : 1) * (v.x - cx) * k, (v.y - cy) * k)));
+    return { pts, area: Math.abs(THREE.ShapeUtils.area(pts)), white: p.white };
+  }).filter(r => r.pts.length >= 3 && r.area > 0.05).sort((a, b) => b.area - a.area);
+  for (let i = 0; i < rings.length; i++) {
+    const r = rings[i], probe = r.pts[0];
+    r.parent = null; r.depth = 0;
+    for (let j = i - 1; j >= 0; j--) if (pipPoly(probe, rings[j].pts)) { if (!r.parent) r.parent = rings[j]; r.depth++; }
+    if (r.white) r.depth = r.parent ? Math.max(1, r.parent.depth + 1) : 1;   // hvit = hull/åpning
+  }
+  const shapes = [];
+  for (const r of rings) {
+    if (r.white && !r.parent) continue;
+    if (r.depth % 2 === 0) { r.shape = new THREE.Shape(r.pts); shapes.push(r.shape); }
+    else if (r.parent) {
+      let o = r.parent; while (o && !o.shape) o = o.parent;
+      if (o) o.shape.holes.push(new THREE.Path(r.pts.slice().reverse()));
+    }
+  }
+  return { shapes, w: (x1 - x0) * k, h: (y1 - y0) * k };
+}
+function loadSvgText(text, name) {
+  svgUpload = { name, polys: svgPolys(text) };
+}
+Object.assign(TEMPLATES, {
+  svglogo: {
+    name: 'Logo fra SVG-fil', params: [
+      { k: 'svg', label: 'Velg SVG-fil', type: 'svgfile', wide: true },
+      { k: 'w', label: 'Bredde på logoen (mm)', min: 10, max: 250, def: 80 },
+      { k: 'h', label: 'Høyde / tykkelse på logoen (mm)', min: 0.4, max: 50, step: 0.2, def: 3 },
+      { k: 'base', label: 'Bakplate', type: 'sel', opts: [['ingen', 'Ingen (bare logoen)'], ['rect', 'Avrundet plate'], ['oval', 'Oval plate']], def: 'ingen' },
+      { k: 'bt', label: 'Platetykkelse (mm)', min: 0.8, max: 20, step: 0.2, def: 2, show: p => p.base !== 'ingen' },
+      { k: 'margin', label: 'Kant rundt logoen (mm)', min: 0, max: 40, step: 0.5, def: 5, show: p => p.base !== 'ingen' },
+      { k: 'hole', label: 'Hull til nøkkelring', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei', show: p => p.base !== 'ingen' },
+      { k: 'mirror', label: 'Speilvend (til stempel)', type: 'sel', opts: [['nei', 'Nei'], ['ja', 'Ja']], def: 'nei' },
+    ],
+    note: 'Last opp en SVG-fil (f.eks. logoen fra designverktøyet eller Inkscape/Illustrator). Fylte former blir 3D; hvite former og former inni former blir åpninger. Velg en bakplate for to farger: plate i én farge og logo i en annen. Uten fil vises et eksempel.',
+    hasText: p => p.base !== 'ingen',
+    build(p) {
+      if (!svgUpload.polys) svgUpload = { name: '', polys: svgPolys(SVG_DEMO), demo: true };
+      const S = svgShapes(svgUpload.polys, p.w, p.mirror === 'ja');
+      if (!S.shapes.length) throw new Error('Fant ingen former i SVG-filen.');
+      const out = [];
+      if (p.base === 'ingen') { out.push([G.ext(S.shapes, p.h)]); return out; }
+      const m = p.margin, extra = p.hole === 'ja' ? 9 : 0, BW = S.w + 2 * m + extra, BH = S.h + 2 * m, bx = -extra / 2;
+      let plate;
+      if (p.base === 'oval') { plate = G.circle(0.5); const sh = new THREE.Shape(plate.getPoints(96).map(v => new THREE.Vector2(v.x * BW * 1.12 + bx, v.y * BH * 1.12))); plate = sh; }
+      else plate = G.rrect(BW, BH, Math.min(6, BH / 3), bx, 0);
+      if (extra) plate.holes.push(G.hole(2.5, -S.w / 2 - m - extra / 2 + 1.5, 0));
+      out.push([G.ext(plate, p.bt)]);
+      out.push([G.ext(S.shapes, p.h, p.bt - 0.01), 'text']);
+      return out;
+    },
+  },
+});
 const TEMPLATE_LIST = Object.keys(TEMPLATES);
 
 /* ---------- Bygg modell ---------- */
@@ -2693,6 +2802,7 @@ function templateLines() {
   return t.params.filter(p => !p.show || p.show(state.pv)).map(p => {
     const v = state.pv[p.k];
     if (p.type === 'stl') return `Fil: ${stlUpload.name || '(ingen fil valgt)'}`;
+    if (p.type === 'svgfile') return `SVG-fil: ${svgUpload.name || 'eksempel'}`;
     if (p.type === 'scanpick') return state.pv.kind === 'insert' ? `Åpning: ${v.seed ? 'valgt på skannet' : 'funnet automatisk'}` : `Hull: ${v.holes.length ? v.holes.map(h => h.s === 'rund' ? 'Ø ' + f(h.w) : f(h.w) + ' × ' + f(h.h)).join(', ') + ' mm' : 'ingen'}`;
     if (p.type === 'photo') { const a = state.gfAuto || {}, t = p.kind === 'plate' ? TR.plate : TR.a4; return `Verktøy${p.kind === 'plate' ? ' på baseplate' : ''}: ${t && !t.demo ? t.name + (t.parts > 1 ? ` (${t.parts} stk.)` : '') : 'eksempel'}${a.X ? ` · boks ${a.X} × ${a.Y} ruter, ${a.u} enheter høy` : ''}`; }
     if (p.type === 'file') return `${p.label}: ${litho.img ? (litho.name || 'lastet opp') + ' (ligger i 3D-filen)' : 'eksempelbilde'}`;
@@ -2850,12 +2960,25 @@ function renderParams() {
       inp.oninput = () => { state.pv[p.k] = inp.value; syncTextColor(); rebuild(); };
       inp.onchange = frame;
     } else if (p.type === 'stl') {
-      inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.stl,model/stl';
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.stl,model/stl,.svg,image/svg+xml';
       inp.onchange = async () => {
         const file = inp.files && inp.files[0];
         if (!file) return;
+        if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') {   // SVG valgt her: lag 3D-logo av den
+          try { loadSvgText(await file.text(), file.name); selectShape('svglogo'); openEditor(false); alertBox('SVG-filen er gjort om til en 3D-logo.'); }
+          catch (e) { alertBox(e.message); }
+          return;
+        }
         try { stlUpload = { geo: parseSTL(await file.arrayBuffer()), name: file.name }; rebuild(); frame(); }
         catch (e) { alertBox('Kunne ikke lese filen. Bruk en STL-fil.'); }
+      };
+    } else if (p.type === 'svgfile') {
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,image/svg+xml';
+      inp.onchange = async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        try { loadSvgText(await file.text(), file.name); rebuild(); frame(); }
+        catch (e) { alertBox(e.message); }
       };
     } else if (p.type === 'scanpick') {
       // Knapper for å plassere platen, hull og åpning ved å trykke på skannet
