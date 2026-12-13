@@ -3117,13 +3117,13 @@ function threeMF() {
     }
     return `<mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh>`;
   };
-  display.rotation.x = saved; display.updateMatrixWorld(true);
   const two = groups.text.length > 0, objs = [], comps = [];
   const col = c => c[1].toUpperCase() + 'FF';
   let id = 2;
   objs.push(`<object id="${id}" name="${two ? 'Del' : shapeName(state.shape).replace(/[<&"]/g, '')}" type="model" pid="1" pindex="0">${meshXml(groups.base)}</object>`); comps.push(id++);
   if (two) { objs.push(`<object id="${id}" name="Tekst" type="model" pid="1" pindex="1">${meshXml(groups.text)}</object>`); comps.push(id++); }
   const top = id;
+  display.rotation.x = saved; display.updateMatrixWorld(true);
   objs.push(`<object id="${top}" name="${shapeName(state.shape).replace(/[<&"]/g, '')}" type="model"><components>${comps.map(c => `<component objectid="${c}"/>`).join('')}</components></object>`);
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="nb-NO" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
