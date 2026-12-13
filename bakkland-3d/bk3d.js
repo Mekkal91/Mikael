@@ -219,7 +219,13 @@
     if (design) {
       var w = null; try { w = frame.src && frame.contentWindow; } catch (e) {}
       if (w && typeof w.BK3D_EDIT === 'function') w.BK3D_EDIT(design);
-      else frame.src = CFG.app + '#design=' + encodeURIComponent(design);
+      else {
+        frame.addEventListener('load', function once() {
+          frame.removeEventListener('load', once);
+          try { frame.contentWindow.BK3D_EDIT(design); } catch (e) {}
+        });
+        frame.src = CFG.app;
+      }
     } else {
       editId = null;
       if (!frame.src) frame.src = CFG.app;
