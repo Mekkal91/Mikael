@@ -58,36 +58,50 @@
     writing = false;
   }
 
-  /* ---------- 3D-delene i handlekurven ---------- */
-  var sec = null;
+  /* ---------- 3D-delene i handlekurven: samme utseende som vinylmotivene, i samme liste ---------- */
+  var sec = null, sum = null;
+  function parseKr(t) { var m = String(t || '').replace(/\s/g, '').match(/([\d.]+(?:,\d+)?)kr/); return m ? parseFloat(m[1].replace(/\./g, '').replace(',', '.')) : null; }
   function section() {
     var cart = q('#bk-cart'); if (!cart) return null;
-    if (sec && cart.contains(sec)) return sec;
-    sec = document.createElement('section');
-    sec.className = 'bk3d-cart';
     var ov = q('#orderOverview', cart);
-    if (ov) ov.parentNode.insertBefore(sec, ov.nextSibling); else cart.appendChild(sec);
+    if (!sec) { sec = document.createElement('div'); sec.className = 'bk3d-cart'; }
+    if (!sum) { sum = document.createElement('div'); sum.className = 'order-price-summary bk3d-sum'; }
+    var host = ov || cart, vsum = ov && q('.order-price-summary:not(.bk3d-sum)', ov);
+    if (vsum) { if (sec.nextSibling !== vsum || sec.parentNode !== host) host.insertBefore(sec, vsum); if (vsum.nextSibling !== sum) host.insertBefore(sum, vsum.nextSibling); }
+    else { if (sec.parentNode !== host) host.appendChild(sec); if (sec.nextSibling !== sum) host.insertBefore(sum, sec.nextSibling); }
     return sec;
   }
+  function setHTML(el, h) { if (el.getAttribute('data-h') !== h) { el.innerHTML = h; el.setAttribute('data-h', h); } }
   function render() {
     badge();
     var s = section(); if (!s) return;
+    writing = true;
     document.body.classList.toggle('bk3d-has-items', items.length > 0);
-    /* Skriv bare om når innholdet faktisk endres: handlekurven teller om ved hver endring i skuffen. */
-    if (!items.length) { if (!s.hidden) s.hidden = true; if (s.innerHTML) s.innerHTML = ''; return; }
-    if (s.hidden) s.hidden = false;
-    var total = 0, open = false, h = '<h4>3D-print</h4>';
+    if (!items.length) { s.hidden = true; sum.hidden = true; setHTML(s, ''); setHTML(sum, ''); writing = false; return; }
+    s.hidden = false; sum.hidden = false;
+    var ov = q('#orderOverview'), first = ov ? ov.querySelectorAll('.order-motif:not(.bk3d-item)').length : 0;
+    var total = 0, open = false, h = '';
     items.forEach(function (it, n) {
       if (it.price != null) total += it.price * it.quantity; else open = true;
-      h += '<div class="bk3d-item" data-id="' + esc(it.id) + '">' +
-        (it.thumb ? '<img src="' + esc(it.thumb) + '" alt="">' : '<span class="bk3d-noimg"></span>') +
-        '<div class="bk3d-info"><strong>' + (n + 1) + '. ' + esc(it.name) + '</strong><span>' + esc(it.line) + '</span>' +
-        '<span>' + (it.price != null ? 'ca. ' + kr(it.price) + ' per stk · ca. ' + kr(it.price * it.quantity) + ' totalt' : 'Pris etter avtale') + '</span></div>' +
-        '<div class="bk3d-qty"><button type="button" data-act="minus" aria-label="Færre">−</button><input type="number" min="1" max="1000" value="' + it.quantity + '" aria-label="Antall"><button type="button" data-act="plus" aria-label="Flere">+</button></div>' +
-        '<button type="button" class="bk3d-remove" data-act="remove">Fjern</button></div>';
+      var nm = esc(it.name);
+      h += '<div class="order-motif bk3d-item" data-id="' + esc(it.id) + '">' +
+        '<div class="order-motif-preview">' + (it.thumb ? '<img src="' + esc(it.thumb) + '" alt="">' : '') + '</div>' +
+        '<div><strong>' + (first + n + 1) + '. ' + nm + ' <span class="bk3d-tag">3D-print</span></strong><p>' + esc(it.line) + '</p>' +
+        '<p class="order-motif-price">' + (it.price != null ? 'ca. ' + kr(it.price) + ' per stk · ca. ' + kr(it.price * it.quantity) + ' totalt' : 'Pris etter avtale') + '</p></div>' +
+        '<div class="order-motif-row"><button type="button" class="order-edit" data-act="edit" aria-label="Endre ' + nm + '">Endre</button>' +
+        '<div class="order-qty" role="group" aria-label="Antall for ' + nm + '">' +
+        (it.quantity > 1 ? '<button type="button" data-act="minus" aria-label="Én færre">−</button>'
+          : '<button type="button" class="is-trash" data-act="remove" aria-label="Fjern ' + nm + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>') +
+        '<input type="number" inputmode="numeric" min="1" max="1000" step="1" value="' + it.quantity + '" aria-label="Antall">' +
+        '<button type="button" data-act="plus" aria-label="Én til">+</button></div></div></div>';
     });
-    h += '<p class="bk3d-total">Veiledende pris 3D-print: <b>ca. ' + kr(total) + '</b>' + (open ? ' + deler med pris etter avtale' : '') + '<small>Prisen på 3D-delene bekreftes før vi printer.</small></p>';
-    if (s.innerHTML !== h && s.getAttribute('data-h') !== h) { s.innerHTML = h; s.setAttribute('data-h', h); }
+    setHTML(s, h);
+    var vs = ov && q('.order-price-summary:not(.bk3d-sum) strong', ov), vin = vs ? parseKr(vs.textContent) : null;
+    var t = '<strong>3D-print, veiledende: ca. ' + kr(total) + (open ? ' + pris etter avtale' : '') + '</strong>';
+    if (vin != null) t += '<small>Til sammen ca. ' + kr(vin + total) + ' inkl. mva. Prisen på 3D-delene bekreftes før vi printer.</small>';
+    else t += '<small>Prisen på 3D-delene bekreftes før vi printer.</small>';
+    setHTML(sum, t);
+    writing = false;
   }
   function find(el) { var row = el.closest('.bk3d-item'); return row && items.filter(function (i) { return i.id === row.getAttribute('data-id'); })[0]; }
   document.addEventListener('click', function (e) {
@@ -95,25 +109,36 @@
     e.preventDefault(); e.stopPropagation();
     var it = find(b); if (!it) return;
     var act = b.getAttribute('data-act');
+    if (act === 'edit') { editId = it.id; var c = q('.bk-drawer-close'); if (c && document.body.classList.contains('bk-cart-open')) c.click(); open3d(it.design || ''); return; }
     if (act === 'remove') { items = items.filter(function (i) { return i !== it; }); drop(it.id); render(); return; }
     it.quantity = Math.max(1, Math.min(1000, it.quantity + (act === 'plus' ? 1 : -1)));
     save(it); render();
-  });
+  }, true);
+  ['input', 'keydown'].forEach(function (t) { document.addEventListener(t, function (e) { if (e.target.closest && e.target.closest('.bk3d-item')) e.stopPropagation(); }, true); });
   document.addEventListener('change', function (e) {
-    var inp = e.target.closest && e.target.closest('.bk3d-qty input'); if (!inp) return;
+    var inp = e.target.closest && e.target.closest('.bk3d-item .order-qty input'); if (!inp) return;
+    e.stopPropagation();
     var it = find(inp); if (!it) return;
     it.quantity = Math.max(1, Math.min(1000, parseInt(inp.value, 10) || 1));
     save(it); render();
-  });
+ }, true);
 
   /* Kalles fra 3D-verktøyet (samme nettsted) når kunden trykker «Legg i handlekurv» */
+  var editId = null;
   window.BK3D_ADD = function (d) {
+    var old = d.replace && editId ? items.filter(function (i) { return i.id === editId; })[0] : null;
+    editId = null;
     var it = {
       id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), added: Date.now(),
       name: d.name, line: [d.material, d.color, (d.dims || []).map(function (v) { return String(v).replace('.', ','); }).join(' × ') + ' mm'].join(' · '),
       summary: d.summary, price: d.price, quantity: 1, design: d.design, fileName: d.fileName, stl: d.stl, thumb: d.thumb, mf3: d.mf3 || '', photo: d.photo || ''
     };
-    items.push(it); save(it); render();
+    if (old) {
+      it.id = old.id; it.added = old.added; it.quantity = old.quantity;
+      if (!it.photo && old.photo) { it.photo = old.photo; it.thumb = old.thumb; }
+      items[items.indexOf(old)] = it;
+    } else items.push(it);
+    save(it); render();
     var btn = q('.bk-cart-btn');
     if (btn && !document.body.classList.contains('bk-cart-open')) btn.click();
     setTimeout(function () { var s = section(); if (s) s.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 350);
@@ -177,7 +202,7 @@
 
   /* ---------- Fjerde valg i «Hva vil du lage?» ---------- */
   var panel = null, frame = null;
-  function open3d() {
+  function open3d(design) {
     var builder = q('.builder');
     if (!panel) {
       panel = document.createElement('section');
@@ -191,7 +216,15 @@
       q('.bk3d-back', panel).addEventListener('click', close3d);
       q('.bk3d-cartbtn', panel).addEventListener('click', function () { var b = q('.bk-cart-btn'); if (b) b.click(); });
     }
-    if (!frame.src) frame.src = CFG.app;
+    if (design) {
+      var w = null; try { w = frame.src && frame.contentWindow; } catch (e) {}
+      if (w && typeof w.BK3D_EDIT === 'function') w.BK3D_EDIT(design);
+      else frame.src = CFG.app + '#design=' + encodeURIComponent(design);
+    } else {
+      editId = null;
+      if (!frame.src) frame.src = CFG.app;
+      else { try { if (frame.contentWindow.BK3D_NEW) frame.contentWindow.BK3D_NEW(); } catch (e) {} }
+    }
     panel.hidden = false;
     document.body.classList.add('bk3d-open');
     badge();
@@ -210,7 +243,7 @@
     b.type = 'button';
     b.className = 'bk-choice bk-choice-3d';
     b.innerHTML = '<strong>3D-print</strong><span>Velg en ferdig mal, tilpass mål og farge, og se delen i 3D før du legger den i handlekurven.</span>';
-    b.addEventListener('click', function (e) { e.stopPropagation(); open3d(); });
+    b.addEventListener('click', function (e) { e.stopPropagation(); open3d(''); });
     ch.appendChild(b);
     ch.classList.add('bk3d-four');
     return true;
@@ -229,7 +262,11 @@
       var mo = new MutationObserver(function () { if (!writing) render(); });
       if (sq) mo.observe(sq, { childList: true, characterData: true, subtree: true });
       if (bd) mo.observe(bd, { childList: true, characterData: true, subtree: true });
-      new MutationObserver(function () { if (sec && !q('#bk-cart').contains(sec)) render(); }).observe(q('#bk-cart'), { childList: true });
+      new MutationObserver(function (recs) {
+        var mine = function (n) { return n === sec || n === sum || (sec && sec.contains(n)) || (sum && sum.contains(n)); };
+        if (!sec || !q('#bk-cart').contains(sec) || !q('#bk-cart').contains(sum)) { render(); return; }
+        if (recs.some(function (r) { return !mine(r.target) && ![].slice.call(r.addedNodes).concat([].slice.call(r.removedNodes)).every(mine) || (!r.addedNodes.length && !r.removedNodes.length && !mine(r.target)); })) render();
+      }).observe(q('#bk-cart'), { childList: true, subtree: true, characterData: true });
     }
     if ((ok && q('#bk-cart')) || tries > 120) return;
     setTimeout(boot, 200);

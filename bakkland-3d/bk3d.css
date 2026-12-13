@@ -12,20 +12,6 @@ body.bk3d-open .builder>.preview-panel>:not(.bk-drawer){display:none!important}
 .bk3d-back{border:1px solid #d9e2e8;background:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;color:#13263a}
 .bk3d-back:hover{border-color:#082f6d}
 .bk3d-panel iframe{display:block;width:100%;height:calc(100vh - 120px);min-height:640px;border:0}
-.bk3d-cart{margin:12px 0;padding:12px 0;border-top:1px solid #e3e9ee;border-bottom:1px solid #e3e9ee}
-.bk3d-cart h4{margin:0 0 8px;font-size:15px}
-.bk3d-item{display:grid;grid-template-columns:56px 1fr auto;gap:6px 10px;align-items:center;padding:8px 0}
-.bk3d-item+.bk3d-item{border-top:1px dashed #e3e9ee}
-.bk3d-item img,.bk3d-noimg{width:56px;height:56px;object-fit:contain;background:#f3f6f9;border-radius:8px;grid-row:span 2}
-.bk3d-info{display:flex;flex-direction:column;gap:2px;font-size:13px;min-width:0}
-.bk3d-info strong{font-size:14px}
-.bk3d-info span{color:#526b7c}
-.bk3d-qty{display:flex;align-items:center;gap:4px}
-.bk3d-qty button{width:28px;height:28px;border:1px solid #d9e2e8;background:#fff;border-radius:6px;cursor:pointer;font-size:16px;line-height:1}
-.bk3d-qty input{width:52px;height:28px;text-align:center;border:1px solid #d9e2e8;border-radius:6px;font:inherit}
-.bk3d-remove{grid-column:2/4;justify-self:start;border:0;background:none;color:#a3361f;font:inherit;font-size:13px;cursor:pointer;padding:0;text-decoration:underline}
-.bk3d-total{margin:8px 0 0;font-size:14px}
-.bk3d-total small{display:block;color:#526b7c;font-size:12px;margin-top:2px}
 @media (max-width:640px){.bk3d-panel iframe{height:calc(100vh - 90px);min-height:560px}.bk3d-bar{padding:10px 12px}}
 .bk3d-cartbtn{display:none;margin-left:auto;border:1px solid #d9e2e8;background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;color:#13263a}
 @media (max-width:760px){
@@ -36,3 +22,7 @@ body.bk3d-open .bk3d-panel iframe{flex:1 1 auto;height:auto;min-height:0}
 .bk3d-back{padding:7px 12px}
 .bk3d-cartbtn{display:inline-block}
 }
+.bk3d-item .order-motif-preview img{width:82px;height:52px;object-fit:contain}
+.bk3d-tag{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#e8f0fd;color:#2970e1;font-size:11px;font-weight:600;vertical-align:middle}
+.bk3d-sum{margin-top:6px}
+.bk3d-cart[hidden],.bk3d-sum[hidden]{display:none!important}

@@ -3311,6 +3311,7 @@ let editPushed = false;
 function setMode(m) {
   document.body.classList.toggle('pick', m === 'pick');
   document.body.classList.toggle('edit', m === 'edit');
+  if (m === 'pick' && window.BK3D_PICKED) window.BK3D_PICKED();
   window.scrollTo(0, 0); const as = document.querySelector('aside'); if (as) as.scrollTop = 0;
   if (m === 'edit') requestAnimationFrame(() => { resize(); frame(); });
 }
@@ -3597,6 +3598,12 @@ if (EMBED) {
   const ob = document.getElementById('orderBtn');
   ob.textContent = 'Legg i handlekurv';
   document.getElementById('shareBtn').hidden = true;
+  // «Endre» i handlekurven: åpne delen igjen og oppdater den i stedet for å legge til en ny
+  let editing = false;
+  const setEditing = on => { editing = on; ob.textContent = on ? 'Oppdater i handlekurven' : 'Legg i handlekurv'; };
+  window.BK3D_EDIT = code => { applyDesign(code); openEditor(false); setEditing(true); requestAnimationFrame(() => { resize(); frame(); }); };
+  window.BK3D_NEW = () => { setEditing(false); setMode('pick'); };
+  window.BK3D_PICKED = () => { if (editing) setEditing(false); };
   ob.onclick = async () => {
     ob.disabled = true;
     try {
@@ -3626,9 +3633,10 @@ if (EMBED) {
       window.parent.BK3D_ADD({
         name: shapeName(state.shape), summary: summary(), price: state.price ? state.price.price : null,
         material: state.material, color: state.color[0], dims: state.dims.map(v => Math.round(v * 10) / 10),
-        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb, mf3, photo,
+        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb, mf3, photo, replace: editing,
       });
-      alertBox('Lagt i handlekurven. Du kan lage flere deler eller gå tilbake og legge til vinyl.');
+      alertBox(editing ? 'Delen er oppdatert i handlekurven.' : 'Lagt i handlekurven. Du kan lage flere deler eller gå tilbake og legge til vinyl.');
+      setEditing(false);
     } catch (e) { alertBox('Kunne ikke legge delen i handlekurven. Prøv igjen.'); }
     ob.disabled = false;
   };
