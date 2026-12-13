@@ -214,6 +214,7 @@
     <div class="price" id="price" hidden></div>
     <div class="actions">
       <button class="btn primary" id="orderBtn" type="button">Send bestilling</button>
+      <button class="btn ghost" id="mfBtn" type="button">Last ned 3MF (Bambu Studio)</button>
       <button class="btn ghost" id="stlBtn" type="button">Last ned STL</button>
       <button class="btn ghost" id="shareBtn" type="button">Kopier lenke til designet</button>
       <button class="btn ghost" id="resetBtn" type="button">Tilbakestill visning</button>
@@ -3076,6 +3077,69 @@ document.getElementById('shareBtn').onclick = async () => {
   catch { showStatus('Kopier lenken: ' + link); setTimeout(() => showStatus(''), 20000); }
 };
 
+/* ---------- 3MF (åpnes rett i Bambu Studio; del og tekst blir egne deler, så de kan få hver sin farge) ---------- */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zipStore(files) {                  // enkel zip uten komprimering: [[navn, Uint8Array], ...]
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  for (const [name, data] of files) {
+    const nm = enc.encode(name), crc = crc32(data), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+    h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), nm, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+    c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + data.length;
+  }
+  const csize = central.reduce((n, a) => n + a.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'model/3mf' });
+}
+function threeMF() {
+  const saved = display.rotation.x;
+  display.rotation.x = 0; display.updateMatrixWorld(true);
+  const groups = { base: [], text: [] }, v = new THREE.Vector3();
+  model.traverse(o => { if (o.isMesh) (o.material === textMat ? groups.text : groups.base).push(o); });
+  const meshXml = list => {                 // felles hjørnepunkter (avrundet til 1 µm), trekanter med indekser
+    const map = new Map(), verts = [], tris = [];
+    const id = () => { const k = Math.round(v.x * 1000) + ',' + Math.round(v.y * 1000) + ',' + Math.round(v.z * 1000); let i = map.get(k); if (i === undefined) { i = verts.length; map.set(k, i); verts.push(`<vertex x="${+v.x.toFixed(4)}" y="${+v.y.toFixed(4)}" z="${+v.z.toFixed(4)}"/>`); } return i; };
+    for (const o of list) {
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+      for (let i = 0; i + 2 < n; i += 3) {
+        const t = [0, 1, 2].map(k => { v.fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); return id(); });
+        if (t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2]) tris.push(`<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`);
+      }
+    }
+    return `<mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh>`;
+  };
+  display.rotation.x = saved; display.updateMatrixWorld(true);
+  const two = groups.text.length > 0, objs = [], comps = [];
+  const col = c => c[1].toUpperCase() + 'FF';
+  let id = 2;
+  objs.push(`<object id="${id}" name="${two ? 'Del' : shapeName(state.shape).replace(/[<&"]/g, '')}" type="model" pid="1" pindex="0">${meshXml(groups.base)}</object>`); comps.push(id++);
+  if (two) { objs.push(`<object id="${id}" name="Tekst" type="model" pid="1" pindex="1">${meshXml(groups.text)}</object>`); comps.push(id++); }
+  const top = id;
+  objs.push(`<object id="${top}" name="${shapeName(state.shape).replace(/[<&"]/g, '')}" type="model"><components>${comps.map(c => `<component objectid="${c}"/>`).join('')}</components></object>`);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="nb-NO" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<metadata name="Title">${shapeName(state.shape).replace(/[<&"]/g, '')}</metadata><metadata name="Application">Bakkland Multiservice 3D-verktøy</metadata>
+<resources><basematerials id="1"><base name="${state.color[0]}" displaycolor="${col(state.color)}"/><base name="${(state.twoColor ? state.textColor : state.color)[0]}" displaycolor="${col(state.twoColor ? state.textColor : state.color)}"/></basematerials>
+${objs.join('\n')}</resources>
+<build><item objectid="${top}"/></build>
+</model>`;
+  const enc = new TextEncoder();
+  return zipStore([
+    ['[Content_Types].xml', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')],
+    ['_rels/.rels', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')],
+    ['3D/3dmodel.model', enc.encode(xml)],
+  ]);
+}
+const b64 = async blob => { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 /* ---------- STL ---------- */
 function stlBlob() {
   const saved = display.rotation.x;
@@ -3094,6 +3158,14 @@ function fileName() {
 }
 // I Claude-forhåndsvisningen er filnedlasting sperret; på nettsiden virker den.
 const IN_PREVIEW = !!(window.claude && window.claude.use);
+document.getElementById('mfBtn').onclick = () => {
+  if (IN_PREVIEW) { alertBox('Nedlasting virker når siden ligger på nettsiden din, ikke i denne forhåndsvisningen.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(threeMF());
+  a.download = fileName().replace(/\.stl$/i, '.3mf');
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 document.getElementById('stlBtn').onclick = () => {
   if (IN_PREVIEW) { alertBox('STL-nedlasting virker når siden ligger på nettsiden din, ikke i denne forhåndsvisningen.'); return; }
   const a = document.createElement('a');
@@ -3158,6 +3230,7 @@ document.getElementById('orderForm').addEventListener('submit', async e => {
     const fd = new FormData();
     fd.append('bestilling', JSON.stringify(order));
     fd.append('stl', stlBlob(), order.filnavn);
+    fd.append('3mf', threeMF(), order.filnavn.replace(/\.stl$/i, '.3mf'));
     if (state.shape === 'quote' && quotePhoto.blob) fd.append('bilde', quotePhoto.blob, quotePhoto.name.replace(/\.\w+$/, '') + '.jpg');
     try {
       const r = await fetch(CONFIG.ORDER_ENDPOINT, { method: 'POST', body: fd });
@@ -3167,8 +3240,8 @@ document.getElementById('orderForm').addEventListener('submit', async e => {
     } catch { alertBox('Noe gikk galt. Prøv igjen, eller last ned STL og send på e-post.'); }
     return;
   }
-  if (!IN_PREVIEW) document.getElementById('stlBtn').click();
-  const body = `${summary()}\nAntall: ${order.antall}\n\nNavn: ${order.navn}\nE-post: ${order.epost}\n${order.kommentar ? '\nKommentar: ' + order.kommentar + '\n' : ''}\n3D-fil: ${order.filnavn} (lagt ved)`;
+  if (!IN_PREVIEW) document.getElementById('mfBtn').click();
+  const body = `${summary()}\nAntall: ${order.antall}\n\nNavn: ${order.navn}\nE-post: ${order.epost}\n${order.kommentar ? '\nKommentar: ' + order.kommentar + '\n' : ''}\n3D-fil: ${order.filnavn.replace(/\.stl$/i, '.3mf')} (lagt ved)`;
   location.href = `mailto:${CONFIG.ORDER_EMAIL}?subject=${encodeURIComponent('Bestilling 3D-print: ' + order.figur)}&body=${encodeURIComponent(body)}`;
 });
 function alertBox(msg) { showStatus(msg); setTimeout(() => showStatus(''), 5000); }
@@ -3532,12 +3605,23 @@ if (EMBED) {
         c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
         const g = c.getContext('2d'); g.fillStyle = '#f3f6f9'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
         thumb = c.toDataURL('image/jpeg', 0.8);
-        if (state.shape === 'quote' && quotePhoto.url) thumb = quotePhoto.url;
       } catch (e) { /* uten miniatyr */ }
+      let photo = '';
+      if (state.shape === 'quote' && quotePhoto.url) {     // kundens bilde: lite i handlekurven, stort til verkstedet
+        photo = quotePhoto.url;
+        try {
+          const im = new Image(); im.src = photo; await im.decode();
+          const c = document.createElement('canvas'), k = 200 / Math.max(im.width, im.height);
+          c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          thumb = c.toDataURL('image/jpeg', 0.8);
+        } catch (e) {}
+      }
+      let mf3 = '';
+      try { mf3 = await b64(threeMF()); } catch (e) { console.warn('3MF feilet', e); }
       window.parent.BK3D_ADD({
         name: shapeName(state.shape), summary: summary(), price: state.price ? state.price.price : null,
         material: state.material, color: state.color[0], dims: state.dims.map(v => Math.round(v * 10) / 10),
-        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb,
+        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb, mf3, photo,
       });
       alertBox('Lagt i handlekurven. Du kan lage flere deler eller gå tilbake og legge til vinyl.');
     } catch (e) { alertBox('Kunne ikke legge delen i handlekurven. Prøv igjen.'); }
