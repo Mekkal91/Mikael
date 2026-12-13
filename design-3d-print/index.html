@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design for 3D-print – Bakkland Multiservice</title>
-<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, holder, deksel eller støpeform til en opplastet STL, plater med hull eller innlegg som følger et 3D-skann, og 3D-logoer fra SVG-filer. Ligner en enkel CAD-konfigurator.">
+<meta name="claude:search" content="Et designverktøy for 3D-print der man velger en mal, justerer mål, materiale og farge og ser delen i 3D før man laster ned STL eller bestiller. Har blant annet Gridfinity-innlegg laget fra et bilde av verktøy, måling av avstand og diameter på delen, holder, deksel eller støpeform til en opplastet STL, plater med hull eller innlegg som følger et 3D-skann, 3D-logoer fra SVG-filer, QR-koder i 3D, julepynt med navn, kabel- og plantemerker og forespørsel om reservedeler. Ligner en enkel CAD-konfigurator.">
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2330; --muted: #6b7280;
@@ -113,6 +113,13 @@
     <fieldset id="shapesFs">
       <legend>Hva vil du lage?</legend>
       <div id="shapes">
+        <p class="grp">Nytt</p>
+        <div class="shapes">
+          <button type="button" data-shape="qr"><span class="ic">🔳</span>QR-kode (Wi-Fi, nettside)</button>
+          <button type="button" data-shape="xmas"><span class="ic">🎄</span>Julepynt med navn</button>
+          <button type="button" data-shape="tags"><span class="ic">🏷️</span>Kabel- og plantemerker</button>
+          <button type="button" data-shape="quote"><span class="ic">🛠️</span>Reservedel – be om pris</button>
+        </div>
         <p class="grp">Gaver og pynt</p>
         <div class="shapes">
           <button type="button" data-shape="keychain"><span class="ic">🔑</span>Nøkkelring</button>
@@ -553,6 +560,7 @@ function scanPickHit(e) {
   const r = v => Math.round(v * 2) / 2;
   if (m === 'center') { pv.offx = r(pt.x); pv.offy = r(pt.y); scanPickMode = null; renderParams(); rebuild(); frame(); }
   else if (m === 'hole') { pv.pick = Object.assign({}, pv.pick, { holes: [...pv.pick.holes, { x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10, s: pv.hs, w: pv.hw, h: pv.hh }] }); rebuild(); }
+  else if (m === 'mount') { pv.pick = Object.assign({}, pv.pick, { mount: [Math.round(pt.x * 10) / 10, Math.round(pt.y * 10) / 10] }); scanPickMode = null; rebuild(); }
   else if (m === 'seed') { pv.pick = Object.assign({}, pv.pick, { seed: [pt.x, pt.y] }); scanPickMode = null; rebuild(); frame(); }
 }
 {
@@ -756,6 +764,16 @@ function lithoGeometry(W, tMin, tMax, maxCols) {
 
 function cutterOutline(form, S) {
   let shape;
+  if (form === 'svg') {                    // ytterste omriss av en opplastet SVG (eller eksempelet)
+    if (!svgUpload.polys) svgUpload = { name: '', polys: svgPolys(SVG_DEMO), demo: true };
+    const r = svgShapes(svgUpload.polys, 100, false);
+    let best = null, ba = 0;
+    for (const sh of r.shapes) { const pts = sh.getPoints(32), a = Math.abs(THREE.ShapeUtils.area(pts)); if (a > ba) { ba = a; best = pts; } }
+    if (!best) return cutterOutline('rund', S);
+    const k = S / Math.max(r.w, r.h), out = [];
+    for (const v of best) { const q = new THREE.Vector2(v.x * k, v.y * k); if (!out.length || q.distanceTo(out[out.length - 1]) > 0.5) out.push(q); }
+    return G.cleanPts(out);
+  }
   if (form === 'hjerte') shape = heartShape(S);
   else if (form === 'stjerne') shape = starShape(S / 2, S / 4.2);
   else if (form === 'rund') shape = G.circle(S / 2);
@@ -1003,13 +1021,14 @@ const TEMPLATES = {
   },
   cutter: {
     name: 'Kakeform', params: [
-      { k: 'form', label: 'Figur', type: 'sel', opts: [['hjerte', 'Hjerte'], ['stjerne', 'Stjerne'], ['tre', 'Juletre'], ['mann', 'Pepperkakemann'], ['rund', 'Rund'], ['firkant', 'Firkant']], def: 'hjerte' },
+      { k: 'form', label: 'Figur', type: 'sel', opts: [['hjerte', 'Hjerte'], ['stjerne', 'Stjerne'], ['tre', 'Juletre'], ['mann', 'Pepperkakemann'], ['rund', 'Rund'], ['firkant', 'Firkant'], ['svg', 'Egen tegning (SVG)']], def: 'hjerte' },
+      { k: 'svg', label: 'SVG-fil med figuren', type: 'svgfile', wide: true, show: p => p.form === 'svg' },
       { k: 'size', label: 'Størrelse (mm)', min: 25, max: 200, def: 70 },
       { k: 'h', label: 'Høyde (mm)', min: 8, max: 40, def: 15 },
       { k: 'wall', label: 'Skjærekant (mm)', min: 0.6, max: 2, step: 0.1, def: 0.9 },
       { k: 'text', label: 'Navn på stempel (valgfritt)', type: 'text', def: '', wide: true },
     ],
-    note: 'Med navn får du også et stempel som trykker navnet inn i deigen.',
+    note: 'Med navn får du også et stempel som trykker navnet inn i deigen. Egen tegning: last opp en SVG, så brukes den ytterste omrisset som form.',
     hasText: p => !!p.text.trim(),
     build(p) {
       const pts = cutterOutline(p.form, p.size);
@@ -2391,6 +2410,26 @@ function scanCover(p) {
     bot[k] = B[k] + c; top[k] = bot[k] + p.t; keep[k] = 1; any++;
   }
   if (!any) throw new Error('Platen ligger utenfor skannet. Trykk «Flytt platen» og så på skannet.');
+  // Telefonholder oppå platen: standard kule 17 mm eller flat pute, rett opp
+  SCAN.mount = null;
+  if (p.mount && p.mount !== 'ingen') {
+    const [mx, my] = (p.pick && p.pick.mount) || [p.offx, p.offy], rr = p.mount === 'kule' ? 12 : 27;
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i; if (!keep[k]) continue;
+      if (Math.hypot(R.x0 + i * res - mx, R.y0 + j * res - my) <= rr) { lo = Math.min(lo, top[k]); hi = Math.max(hi, top[k]); }
+    }
+    if (lo < Infinity) {
+      const cyl = (r, z0, z1) => new THREE.CylinderGeometry(r, r, z1 - z0, 48).rotateX(Math.PI / 2).translate(mx, my, (z0 + z1) / 2);
+      if (p.mount === 'kule') {
+        const zb = hi + 1.5, zn = zb + p.mh;
+        SCAN.mount = [cyl(12, lo - 0.8, zb), cyl(5, zb - 0.5, zn), new THREE.SphereGeometry(8.5, 48, 32).translate(mx, my, zn + 7)];
+      } else {
+        const zt = hi + p.mh;
+        SCAN.mount = [new THREE.BoxGeometry(54, 40, zt - lo + 0.8).rotateZ(a).translate(mx, my, (lo - 0.8 + zt) / 2)];
+      }
+    }
+  }
   return fitMesh(nx, ny, i => R.x0 + i * res, j => R.y0 + j * res, top, keep, bot);
 }
 function scanInsert(p) {
@@ -2461,6 +2500,8 @@ Object.assign(TEMPLATES, {
       { k: 'offx', label: 'Flytt sideveis (mm)', min: -1000, max: 1000, step: 0.5, def: -40, show: p => p.kind === 'cover' },
       { k: 'offy', label: 'Flytt forover/bakover (mm)', min: -1000, max: 1000, step: 0.5, def: 0, show: p => p.kind === 'cover' },
       { k: 't', label: 'Tykkelse (mm)', min: 1, max: 15, step: 0.1, def: 2.5, show: p => p.kind === 'cover' },
+      { k: 'mount', label: 'Telefonholder', type: 'sel', opts: [['ingen', 'Ingen'], ['kule', 'Kule 17 mm (vanlige holdere)'], ['pute', 'Flat pute (magnet/teip)']], def: 'ingen', show: p => p.kind === 'cover' },
+      { k: 'mh', label: 'Høyde på feste (mm)', min: 2, max: 60, step: 0.5, def: 8, show: p => p.kind === 'cover' && p.mount !== 'ingen' },
       { k: 'hs', label: 'Nye hull', type: 'sel', opts: [['rund', 'Runde'], ['firk', 'Firkantede']], def: 'rund', show: p => p.kind === 'cover' },
       { k: 'hw', label: 'Hullbredde / Ø (mm)', min: 2, max: 150, step: 0.5, def: 20, show: p => p.kind === 'cover' },
       { k: 'hh', label: 'Hullhøyde (mm)', min: 2, max: 150, step: 0.5, def: 12, show: p => p.kind === 'cover' && p.hs === 'firk' },
@@ -2472,10 +2513,14 @@ Object.assign(TEMPLATES, {
       { k: 'ghost', label: 'Vis skannet', type: 'sel', opts: [['ja', 'Ja'], ['nei', 'Nei']], def: 'ja' },
       { k: 'scale', label: 'Skala på skannet (%)', min: 1, max: 100000, def: 100 },
     ],
-    note: 'Last opp et 3D-skann (STL) av for eksempel dashbordet eller en koppholder. Deksel: platen legger seg oppå flaten og følger formen; flytt den og sett hull til brytere ved å trykke på skannet. Innlegg: fyller en åpning opp til kanten (kanten finnes automatisk), massivt eller hult som en kopp/adapter. Skannet vises i oransje og blir ikke printet. Undersiden følger skannet, så delen printes vanligvis med støtte. Sjekk målene med «📏 Mål» (noen skannere lagrer i cm eller m: bruk skala). Uten fil vises et eksempel.',
+    note: 'Last opp et 3D-skann (STL) av for eksempel dashbordet eller en koppholder. Deksel: platen legger seg oppå flaten og følger formen; flytt den og sett hull til brytere ved å trykke på skannet. Innlegg: fyller en åpning opp til kanten (kanten finnes automatisk), massivt eller hult som en kopp/adapter. Telefonholder: velg kule 17 mm (passer de fleste kjøpte holdere med kuleledd) eller flat pute til magnet/teip, og plasser den med et trykk. Skannet vises i oransje og blir ikke printet. Undersiden følger skannet, så delen printes vanligvis med støtte. Sjekk målene med «📏 Mål» (noen skannere lagrer i cm eller m: bruk skala). Uten fil vises et eksempel.',
     build(p) {
       const out = [];
-      try { out.push([p.kind === 'insert' ? scanInsert(p) : scanCover(p)]); SCAN.err = ''; }
+      try {
+        SCAN.mount = null;
+        out.push([p.kind === 'insert' ? scanInsert(p) : scanCover(p)]); SCAN.err = '';
+        if (p.kind !== 'insert' && SCAN.mount) for (const g of SCAN.mount) out.push([g]);
+      }
       catch (e) { SCAN.err = e.message; out.push([new THREE.SphereGeometry(0.01)]); }
       if (p.ghost === 'ja' || SCAN.err) out.push([scanGhost(p), 'ghost']);
       if (scanPickShow) setTimeout(scanPickShow, 0);
@@ -2588,6 +2633,247 @@ Object.assign(TEMPLATES, {
       if (extra) plate.holes.push(G.hole(2.5, -S.w / 2 - m - extra / 2 + 1.5, 0));
       out.push([G.ext(plate, p.bt)]);
       out.push([G.ext(S.shapes, p.h, p.bt - 0.01), 'text']);
+      return out;
+    },
+  },
+});
+/* ---------- QR-kode (byte-modus, feilretting M, versjon 1–15) ---------- */
+// Egen liten koder etter QR-standarden (ISO/IEC 18004), så siden ikke trenger flere biblioteker.
+const QR = (() => {
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24], BLK = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10];
+  const rawMods = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const dataCw = v => Math.floor(rawMods(v) / 8) - ECC[v] * BLK[v];
+  const alignPos = v => { if (v === 1) return []; const n = Math.floor(v / 7) + 2, size = v * 4 + 17, step = Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2, r = [6]; for (let p = size - 7; r.length < n; p -= step) r.splice(1, 0, p); return r; };
+  const gmul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z & 255; };
+  const rsDiv = deg => { const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1; for (let i = 0; i < deg; i++) { for (let j = 0; j < deg; j++) { r[j] = gmul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; } root = gmul(root, 2); } return r; };
+  const rsRem = (data, div) => { const r = div.map(() => 0); for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => r[i] ^= gmul(c, f)); } return r; };
+  function encode(text) {
+    const bytes = [...new TextEncoder().encode(text)];
+    let v = 1; while (v <= 15 && 4 + (v < 10 ? 8 : 16) + bytes.length * 8 > dataCw(v) * 8) v++;
+    if (v > 15) throw new Error('Teksten er for lang for QR-koden (maks ca. 400 tegn).');
+    const bits = [], put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+    const cap = dataCw(v) * 8; put(0, Math.min(4, cap - bits.length)); put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) put(pad, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+    // Blokker med feilretting, flettet
+    const nb = BLK[v], ecl = ECC[v], raw = Math.floor(rawMods(v) / 8), short = nb - raw % nb, shortLen = Math.floor(raw / nb), div = rsDiv(ecl), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) { const len = shortLen - ecl + (i < short ? 0 : 1), d = data.slice(k, k + len); k += len; const e = rsRem(d, div); if (i < short) d.push(0); blocks.push(d.concat(e)); }
+    const cw = [];
+    for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - ecl || j >= short) cw.push(b[i]); });
+    const size = v * 4 + 17, M = [], F = [];
+    for (let i = 0; i < size; i++) { M.push(new Array(size).fill(false)); F.push(new Array(size).fill(false)); }
+    const set = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const finder = (x, y) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)), xx = x + dx, yy = y + dy; if (xx >= 0 && xx < size && yy >= 0 && yy < size) set(xx, yy, d !== 2 && d !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const ap = alignPos(v);
+    ap.forEach((x, i) => ap.forEach((y, j) => { if (!((i === 0 && j === 0) || (i === 0 && j === ap.length - 1) || (i === ap.length - 1 && j === 0))) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+    const format = mask => {
+      const d = (0 << 3) | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412, g = i => ((b >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) set(8, i, g(i));
+      set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i));
+      set(8, size - 8, true);
+    };
+    format(0);
+    if (v >= 7) {
+      let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const b = (v << 12) | r;
+      for (let i = 0; i < 18; i++) { const bit = ((b >>> i) & 1) !== 0, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit); set(c, a, bit); }
+    }
+    // Data i sikksakk
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!F[y][x] && i < cw.length * 8) { M[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) !== 0; i++; }
+      }
+    }
+    const maskFn = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+      (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+    const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!F[y][x] && maskFn[m](x, y)) M[y][x] = !M[y][x]; };
+    const penalty = () => {               // forenklet straff: like moduler på rad, 2×2-blokker og balanse
+      let p = 0, dark = 0;
+      for (let a = 0; a < size; a++) for (const row of [true, false]) {
+        let run = 1;
+        for (let b = 1; b < size; b++) { const c = row ? M[a][b] : M[b][a], q = row ? M[a][b - 1] : M[b - 1][a]; if (c === q) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1; }
+      }
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { if (M[y][x]) dark++; if (x < size - 1 && y < size - 1 && M[y][x] === M[y][x + 1] && M[y][x] === M[y + 1][x] && M[y][x] === M[y + 1][x + 1]) p += 3; }
+      return p + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) { applyMask(m); format(m); const p = penalty(); if (p < bestP) { bestP = p; best = m; } applyMask(m); }
+    applyMask(best); format(best);
+    return M;
+  }
+  return { encode };
+})();
+const qrEsc = s => String(s).replace(/([\;,:"])/g, '\\$1');
+function qrText(p) {
+  if (p.kind === 'wifi') return `WIFI:T:${p.sec === 'nopass' ? 'nopass' : 'WPA'};S:${qrEsc(p.ssid)};${p.sec === 'nopass' ? '' : 'P:' + qrEsc(p.pass) + ';'};`;
+  if (p.kind === 'tel') return 'tel:' + p.data.replace(/[^\d+]/g, '');
+  if (p.kind === 'epost') return 'mailto:' + p.data.trim();
+  if (p.kind === 'url') { const u = p.data.trim(); return /^[a-z]+:/i.test(u) ? u : 'https://' + u; }
+  return p.data;
+}
+/* ---------- Nye maler: QR-kode, julepynt, reservedel (be om pris), merker i sett ---------- */
+// Slår sammen mørke ruter i et rutenett til færrest mulig rektangler [x, y, w, h] (i ruter).
+function gridRects(M) {
+  const n = M.length, used = M.map(r => r.map(() => false)), out = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < M[y].length; x++) {
+    if (!M[y][x] || used[y][x]) continue;
+    let w = 1; while (x + w < M[y].length && M[y][x + w] && !used[y][x + w]) w++;
+    let h = 1; for (;;) { if (y + h >= n) break; let ok = true; for (let i = 0; i < w; i++) if (!M[y + h][x + i] || used[y + h][x + i]) { ok = false; break; } if (!ok) break; h++; }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) used[y + j][x + i] = true;
+    out.push([x, y, w, h]);
+  }
+  return out;
+}
+// Fot med skrå spalte som en plate kan stå i (bordholder). Spalten går langs X.
+function standFoot(len, t) {
+  const s = t + 0.35, a = 12 * Math.PI / 180, sw = s / Math.cos(a), d = 10 * Math.tan(a), x0 = -4 - sw / 2;
+  const P = (x, y) => new THREE.Vector2(x, y);
+  const prof = G.poly([P(-18, 0), P(18, 0), P(18, 14), P(x0 + sw, 14), P(x0 + sw + d, 4), P(x0 + d, 4), P(x0, 14), P(-18, 14)]);
+  return G.side(prof, len).rotateZ(Math.PI / 2);
+}
+let qrCache = { key: '', M: null, err: '' };
+function qrMatrix(p) {
+  const txt = qrText(p);
+  if (qrCache.key !== txt) { qrCache = { key: txt, M: null, err: '' }; try { qrCache.M = QR.encode(txt || ' '); } catch (e) { qrCache.err = e.message; qrCache.M = QR.encode(' '); } }
+  return qrCache.M;
+}
+function xmasBase(form, S) {           // grunnform + hvor hengehullet skal være
+  const parts = [];
+  if (form === 'kule') {
+    parts.push(G.circle(S / 2));
+    parts.push(G.rrect(S * 0.24, S * 0.12, 1.5, 0, S / 2 + S * 0.03));
+    const ring = G.circle(4, 0, S / 2 + S * 0.09 + 3); ring.holes.push(G.hole(2, 0, S / 2 + S * 0.09 + 3));
+    parts.push(ring);
+    return { parts, textW: S * 0.8, textH: S * 0.3, ty: 0 };
+  }
+  if (form === 'stjerne') { const s = starShape(S / 2, S / 4.4); s.holes.push(G.hole(2, 0, S * 0.33)); parts.push(s); return { parts, textW: S * 0.5, textH: S * 0.17, ty: -S * 0.02 }; }
+  if (form === 'hjerte') { const s = heartShape(S); s.holes.push(G.hole(2, -S * 0.24, S * 0.25)); parts.push(s); return { parts, textW: S * 0.62, textH: S * 0.28, ty: -S * 0.04 }; }
+  if (form === 'tre') { const s = G.poly(cutterOutline('tre', S)); s.holes.push(G.hole(2, 0, S * 0.36)); parts.push(s); return { parts, textW: S * 0.5, textH: S * 0.16, ty: -S * 0.2 }; }
+  // snøfnugg: armene lages i build; her bare midtskiven og hengeøyet
+  parts.push(G.circle(S * 0.2));
+  const ring = G.circle(4, 0, S / 2 + 2.5); ring.holes.push(G.hole(2, 0, S / 2 + 2.5)); parts.push(ring);
+  return { parts, textW: S * 0.34, textH: S * 0.14, ty: 0, flake: true };
+}
+let quotePhoto = { url: '', name: '', blob: null };
+function tagParts(p) {
+  const lines = String(p.lines).split('\n').map(s => s.trim()).filter(Boolean).slice(0, 30);
+  return lines.length ? lines : ['Merke'];
+}
+
+Object.assign(TEMPLATES, {
+  qr: {
+    name: 'QR-kode i 3D', params: [
+      { k: 'kind', label: 'Hva skal koden gjøre', type: 'sel', opts: [['url', 'Åpne nettside / anmeldelse'], ['wifi', 'Koble til Wi-Fi'], ['tel', 'Ringe et nummer'], ['epost', 'Sende e-post'], ['tekst', 'Vise en tekst']], def: 'url', wide: true },
+      { k: 'data', label: 'Adresse, nummer eller tekst', type: 'text', max: 300, def: 'bakklandmultiservice.no', wide: true, show: p => p.kind !== 'wifi' },
+      { k: 'ssid', label: 'Nettverksnavn', type: 'text', max: 32, def: 'MittWiFi', show: p => p.kind === 'wifi' },
+      { k: 'pass', label: 'Passord', type: 'text', max: 63, def: '', show: p => p.kind === 'wifi' && p.sec !== 'nopass' },
+      { k: 'sec', label: 'Sikkerhet', type: 'sel', opts: [['wpa', 'Med passord (WPA)'], ['nopass', 'Uten passord']], def: 'wpa', show: p => p.kind === 'wifi' },
+      { k: 'title', label: 'Tekst over koden (valgfritt)', type: 'text', max: 24, def: 'Skann meg', wide: true },
+      { k: 'w', label: 'Bredde (mm)', min: 50, max: 220, def: 90 },
+      { k: 't', label: 'Platetykkelse (mm)', min: 1.6, max: 6, step: 0.2, def: 3 },
+      { k: 'mount', label: 'Bruk', type: 'sel', opts: [['stativ', 'Bordholder (med fot)'], ['skilt', 'Skilt med skruehull'], ['flat', 'Bare plate (lim/magnet)']], def: 'stativ', wide: true },
+    ],
+    note: 'Koden printes i to farger: hvit plate og svarte ruter gir sikrest skanning. Test alltid koden med mobilen før du bestiller. Ved Wi-Fi blir passordet en del av koden og følger med bestillingen.',
+    hasText: () => true,
+    build(p) {
+      const M = qrMatrix(p), n = M.length, w = p.w, s = w / (n + 4), out = [];
+      const title = p.title.trim(), th = title ? Math.max(8, w * 0.12) : 0, band = title ? th + 5 : p.mount === 'skilt' ? 10 : 0;
+      const H = w + band, top = H / 2, qrTop = top - band - 2 * s, x0 = -w / 2 + 2 * s;
+      const plate = G.rrect(w, H, Math.min(5, w * 0.05));
+      if (p.mount === 'skilt') { const hy = top - band / 2 - (title ? 0 : 0.5); plate.holes.push(G.hole(2.2, -w / 2 + 6, hy), G.hole(2.2, w / 2 - 6, hy)); }
+      out.push([G.ext(plate, p.t)]);
+      const dz = 0.8;
+      const mods = gridRects(M).map(([x, y, rw, rh]) => new THREE.BoxGeometry(rw * s, rh * s, dz).translate(x0 + (x + rw / 2) * s, qrTop - (y + rh / 2) * s, p.t + dz / 2 - 0.01));
+      for (const b of mods) out.push([b, 'text']);
+      if (title) { const tg = textGeo(title, p.mount === 'skilt' ? w - 24 : w * 0.86, th, dz); if (tg) out.push([tg.translate(0, top - band / 2 - 0.5, p.t - 0.01), 'text']); }
+      if (p.mount === 'stativ') out.push([standFoot(Math.min(w * 0.8, 120), p.t).translate(0, -H / 2 - 30, 0)]);
+      qrCache.size = s;
+      return out;
+    },
+  },
+  xmas: {
+    name: 'Julepynt med navn', params: [
+      { k: 'form', label: 'Figur', type: 'sel', opts: [['kule', 'Julekule'], ['stjerne', 'Stjerne'], ['hjerte', 'Hjerte'], ['tre', 'Juletre'], ['sno', 'Snøfnugg']], def: 'kule' },
+      { k: 'size', label: 'Størrelse (mm)', min: 40, max: 140, def: 70 },
+      { k: 'name', label: 'Navn', type: 'text', def: 'Emma' },
+      { k: 'line2', label: 'Linje 2 (f.eks. årstall)', type: 'text', def: '2026' },
+      { k: 't', label: 'Tykkelse (mm)', min: 2, max: 6, step: 0.5, def: 3 },
+    ],
+    note: 'Med hull eller øye til tråd. Velg gjerne rød eller hvit med teksten i en annen farge.',
+    hasText: p => !!(p.name.trim() || p.line2.trim()),
+    build(p) {
+      const S = p.size, t = p.t, B = xmasBase(p.form, S), out = B.parts.map(sh => [G.ext(sh, t)]);
+      if (B.flake) for (const g of snowflakeParts(S, t)) out.push([g.rotateZ(Math.PI / 2)]);
+      const two = p.name.trim() && p.line2.trim();
+      const a = textGeo(p.name, B.textW, two ? B.textH * 0.62 : B.textH), b = textGeo(p.line2, B.textW * 0.7, two ? B.textH * 0.32 : B.textH * 0.6);
+      if (a) out.push([a.translate(0, B.ty + (two ? B.textH * 0.2 : 0), t - 0.01), 'text']);
+      if (b) out.push([b.translate(0, B.ty - (a ? B.textH * 0.42 : 0), t - 0.01), 'text']);
+      return out;
+    },
+  },
+  quote: {
+    name: 'Reservedel – be om pris', params: [
+      { k: 'photo', label: 'Bilde av delen (ødelagt eller hel)', type: 'quotephoto', wide: true },
+      { k: 'desc', label: 'Hva er det, og hva skal den gjøre?', type: 'longtext', def: '', wide: true },
+      { k: 'l', label: 'Lengde (mm)', min: 1, max: 500, step: 0.5, def: 50 },
+      { k: 'b', label: 'Bredde (mm)', min: 1, max: 500, step: 0.5, def: 30 },
+      { k: 'h', label: 'Høyde (mm)', min: 1, max: 500, step: 0.5, def: 10 },
+      { k: 'hole', label: 'Hull Ø (mm, 0 = ingen)', min: 0, max: 200, step: 0.1, def: 0 },
+    ],
+    note: 'Ta et bilde av delen, gjerne med en linjal eller mynt ved siden av, og skriv inn de viktigste målene. 3D-visningen er bare en grov boks med målene dine. Vi tegner delen og sender deg pris før vi printer.',
+    hasText: () => false,
+    build(p) {
+      const s = G.rrect(p.l, p.b, Math.min(2, p.l / 4, p.b / 4));
+      if (p.hole > 0 && p.hole < Math.min(p.l, p.b) - 1) s.holes.push(G.hole(p.hole / 2));
+      return [[G.ext(s, p.h)]];
+    },
+  },
+  tags: {
+    name: 'Kabel- og plantemerker (sett)', params: [
+      { k: 'kind', label: 'Type', type: 'sel', opts: [['kabel', 'Kabelmerke (klikkes på ledningen)'], ['plante', 'Plantepinne'], ['nokkel', 'Nøkkel-/bagasjemerke']], def: 'kabel', wide: true },
+      { k: 'lines', label: 'Tekster (én per linje, maks 30)', type: 'longtext', def: 'Router\nTV\nPC\nLader', wide: true },
+      { k: 'w', label: 'Bredde på merket (mm)', min: 20, max: 90, def: 40 },
+      { k: 'h', label: 'Høyde på merket (mm)', min: 8, max: 40, def: 12 },
+      { k: 'd', label: 'Ledning Ø (mm)', min: 2, max: 14, step: 0.5, def: 6, show: p => p.kind === 'kabel' },
+      { k: 'stake', label: 'Pinnelengde (mm)', min: 40, max: 200, def: 100, show: p => p.kind === 'plante' },
+      { k: 't', label: 'Tykkelse (mm)', min: 1.5, max: 4, step: 0.1, def: 2 },
+    ],
+    note: 'Én linje = ett merke, alle i samme bestilling. Antall i bestillingen gjelder hele settet. Kabelmerket har en åpen klips som presses på ledningen.',
+    hasText: () => true,
+    build(p) {
+      const L = tagParts(p), out = [], t = p.t, w = p.w, h = p.kind === 'plante' ? Math.max(p.h, 16) : p.h;
+      const r = p.d / 2, R = r + 1.8, gap = 0.55;           // klips: åpning ca. 63 grader
+      const itemW = w + (p.kind === 'kabel' ? 2 * R : 0) + 6, itemH = h + (p.kind === 'plante' ? p.stake : 0) + 6;
+      const cols = Math.max(1, Math.min(L.length, Math.floor(220 / itemW))), rows = Math.ceil(L.length / cols);
+      L.forEach((txt, i) => {
+        const cx = (i % cols - (cols - 1) / 2) * itemW, cy = ((rows - 1) / 2 - Math.floor(i / cols)) * itemH;
+        const lab = G.rrect(w, h, Math.min(3, h / 3), cx, cy);
+        if (p.kind === 'nokkel') lab.holes.push(G.hole(2.2, cx - w / 2 + 4.5, cy));
+        out.push([G.ext(lab, t)]);
+        if (p.kind === 'kabel') {
+          const ox = cx + w / 2 + R - 0.8, ring = new THREE.Shape();
+          ring.absarc(ox, cy, R, gap, Math.PI * 2 - gap, false);
+          ring.absarc(ox, cy, r, Math.PI * 2 - gap, gap, true);
+          out.push([G.ext(ring, Math.max(t, 4))]);
+        }
+        if (p.kind === 'plante') {
+          const P = (x, y) => new THREE.Vector2(cx + x, cy + y), sw = 4;
+          out.push([G.ext(G.poly([P(-sw, -h / 2 + 1), P(sw, -h / 2 + 1), P(sw, -h / 2 - p.stake + 12), P(0, -h / 2 - p.stake), P(-sw, -h / 2 - p.stake + 12)]), t)]);
+        }
+        const tw = w - (p.kind === 'nokkel' ? 12 : 5), tg = textGeo(txt, tw, h * 0.62, 0.8);
+        if (tg) out.push([tg.translate(cx + (p.kind === 'nokkel' ? 3.5 : 0), cy, t - 0.01), 'text']);
+      });
       return out;
     },
   },
@@ -2745,6 +3031,7 @@ function volumeArea() {
 function updatePrice() {
   const P = CONFIG.PRICE, el = document.getElementById('price');
   if (!P || !P.SHOW) { el.hidden = true; state.price = null; return; }
+  if (state.shape === 'quote') { state.price = null; el.hidden = false; el.innerHTML = 'Pris: <b>tilbud</b><small>Vi ser på bildet og målene og sender deg en pris før vi printer.</small>'; return; }
   const { vol, area } = volumeArea();            // mm³ og mm²
   const shell = Math.min(vol, area * 0.8);       // vegger og topp/bunn (ca. 0,8 mm)
   const grams = (shell + (vol - shell) * P.INFILL) / 1000 * P.DENSITY[state.material];
@@ -2821,7 +3108,9 @@ function templateLines() {
   return t.params.filter(p => !p.show || p.show(state.pv)).map(p => {
     const v = state.pv[p.k];
     if (p.type === 'stl') return `Fil: ${stlUpload.name || '(ingen fil valgt)'}`;
-    if (p.type === 'svgfile') return `SVG-fil: ${svgUpload.name || 'eksempel'}`;
+    if (p.type === 'svgfile') return p.show && !p.show(state.pv) ? null : `SVG-fil: ${svgUpload.name || 'eksempel'}`;
+    if (p.type === 'longtext') return v.trim() ? `${p.label}\n${v.trim()}` : null;
+    if (p.type === 'quotephoto') return `Bilde: ${quotePhoto.name ? quotePhoto.name + (EMBED ? ' (lagt ved)' : ' (legg det ved i e-posten)') : 'ikke lagt ved'}`;
     if (p.type === 'scanpick') return state.pv.kind === 'insert' ? `Åpning: ${v.seed ? 'valgt på skannet' : 'funnet automatisk'}` : `Hull: ${v.holes.length ? v.holes.map(h => h.s === 'rund' ? 'Ø ' + f(h.w) : f(h.w) + ' × ' + f(h.h)).join(', ') + ' mm' : 'ingen'}`;
     if (p.type === 'photo') { const a = state.gfAuto || {}, t = p.kind === 'plate' ? TR.plate : TR.a4; return `Verktøy${p.kind === 'plate' ? ' på baseplate' : ''}: ${t && !t.demo ? t.name + (t.parts > 1 ? ` (${t.parts} stk.)` : '') : 'eksempel'}${a.X ? ` · boks ${a.X} × ${a.Y} ruter, ${a.u} enheter høy` : ''}`; }
     if (p.type === 'file') return `${p.label}: ${litho.img ? (litho.name || 'lastet opp') + ' (ligger i 3D-filen)' : 'eksempelbilde'}`;
@@ -2868,6 +3157,7 @@ document.getElementById('orderForm').addEventListener('submit', async e => {
     const fd = new FormData();
     fd.append('bestilling', JSON.stringify(order));
     fd.append('stl', stlBlob(), order.filnavn);
+    if (state.shape === 'quote' && quotePhoto.blob) fd.append('bilde', quotePhoto.blob, quotePhoto.name.replace(/\.\w+$/, '') + '.jpg');
     try {
       const r = await fetch(CONFIG.ORDER_ENDPOINT, { method: 'POST', body: fd });
       if (!r.ok) throw new Error(r.status);
@@ -2928,6 +3218,8 @@ function selectShape(shape, refit = true) {
   } else Object.assign(state, DEFAULTS[shape]);
   // Lithofan blir best i hvit: bytt til hvit når kunden velger den
   if (shape === 'litho' && CONFIG.MATERIALS[state.material].colors.includes('hvit')) { state.color = CONFIG.COLORS.hvit; renderColors(); }
+  // QR-kode skannes sikrest som svart på hvitt
+  if (shape === 'qr') { state.color = CONFIG.COLORS.hvit; state.textColor = CONFIG.COLORS.svart; state.twoColor = true; $('twoColor').checked = true; renderColors(); }
   $('paramFs').hidden = !tpl; $('sizeFs').hidden = !!tpl; $('textFs').hidden = !!tpl;
   if (!tpl) $('sizeWarn').hidden = true;
   syncTextColor();
@@ -2975,7 +3267,7 @@ function renderParams() {
       inp.value = state.pv[p.k];
       inp.onchange = () => { state.pv[p.k] = inp.value; paramVis(); syncTextColor(); rebuild(); frame(); };
     } else if (p.type === 'text') {
-      inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 20; inp.value = state.pv[p.k];
+      inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = p.max || 20; inp.value = state.pv[p.k];
       inp.oninput = () => { state.pv[p.k] = inp.value; syncTextColor(); rebuild(); };
       inp.onchange = frame;
     } else if (p.type === 'stl') {
@@ -3005,6 +3297,31 @@ function renderParams() {
           alertBox(`Lastet inn ${tris.toLocaleString('nb-NO')} trekanter, ca. ${f(size * pv.scale / 100 || size)} mm på det lengste.${note}${state.shape === 'scan' && SCAN.err ? ' ' + SCAN.err : ''}`);
         } catch (e) { console.error(e); alertBox(e.message && /trekanter/.test(e.message) ? e.message : 'Kunne ikke lese filen (' + (e.message || e) + '). Bruk en STL- eller OBJ-fil.'); }
       };
+    } else if (p.type === 'longtext') {
+      inp = document.createElement('textarea'); inp.rows = 4; inp.maxLength = 1000; inp.value = state.pv[p.k];
+      inp.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:8px';
+      inp.oninput = () => { state.pv[p.k] = inp.value; rebuild(); };
+      inp.onchange = frame;
+    } else if (p.type === 'quotephoto') {
+      inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      const img = document.createElement('img');
+      img.style.cssText = 'display:block;max-width:100%;max-height:180px;margin-top:6px;border-radius:8px';
+      const showImg = () => { img.hidden = !quotePhoto.url; if (quotePhoto.url) img.src = quotePhoto.url; };
+      inp.onchange = () => {
+        const file = inp.files && inp.files[0]; if (!file) return;
+        const im = new Image(), url = URL.createObjectURL(file);
+        im.onload = () => {                    // skaler ned så bildet er lett å sende
+          const k = Math.min(1, 1200 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+          c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          quotePhoto = { url: c.toDataURL('image/jpeg', 0.82), name: file.name };
+          c.toBlob(b => { quotePhoto.blob = b; }, 'image/jpeg', 0.82);
+          URL.revokeObjectURL(url); showImg();
+        };
+        im.onerror = () => alertBox('Kunne ikke lese bildet. Prøv et JPG- eller PNG-bilde.');
+        im.src = url;
+      };
+      inp.id = id; wrap.appendChild(inp); wrap.appendChild(img); box.appendChild(wrap); showImg();
+      continue;
     } else if (p.type === 'svgfile') {
       inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,image/svg+xml';
       inp.onchange = async () => {
@@ -3022,7 +3339,7 @@ function renderParams() {
         const pv = state.pv, cover = pv.kind !== 'insert', n = pv.pick.holes.length;
         if (scanPickMode && cover === (scanPickMode === 'seed')) scanPickMode = null;
         tools.innerHTML = cover
-          ? '<div class="traceBtns"><button type="button" data-a="center">📍 Flytt platen</button><button type="button" data-a="hole">⭕ Legg til hull</button><button type="button" data-a="undo">↶ Fjern siste hull</button><button type="button" data-a="clear">Fjern alle hull</button></div>'
+          ? '<div class="traceBtns"><button type="button" data-a="center">📍 Flytt platen</button><button type="button" data-a="hole">⭕ Legg til hull</button><button type="button" data-a="undo">↶ Fjern siste hull</button><button type="button" data-a="clear">Fjern alle hull</button>' + (pv.mount && pv.mount !== 'ingen' ? '<button type="button" data-a="mount">📱 Plasser holderen</button>' : '') + '</div>'
           : '<div class="traceBtns"><button type="button" data-a="seed">📍 Velg åpningen</button><button type="button" data-a="auto">Finn selv</button></div>';
         tools.querySelectorAll('[data-a]').forEach(b => b.setAttribute('aria-pressed', scanPickMode === b.dataset.a));
         if (cover) { tools.querySelector('[data-a="undo"]').disabled = !n; tools.querySelector('[data-a="clear"]').disabled = !n; }
@@ -3031,6 +3348,7 @@ function renderParams() {
           : scanPickMode === 'center' ? 'Trykk på skannet der midten av platen skal være.'
           : scanPickMode === 'hole' ? `Trykk på platen der hullet skal være (${pv.hs === 'rund' ? 'Ø ' + f(pv.hw) : f(pv.hw) + ' × ' + f(pv.hh)} mm). Du kan sette flere. Trykk «Legg til hull» igjen for å slutte.`
           : scanPickMode === 'seed' ? 'Trykk midt i åpningen på skannet.'
+          : scanPickMode === 'mount' ? 'Trykk på platen der telefonholderen skal stå.'
           : cover ? `${n ? n + ' hull på platen.' : 'Ingen hull ennå.'} Trykk på en knapp og så på 3D-visningen. Dra som vanlig for å snu.`
           : SCAN.last ? `Fant ${SCAN.last.auto ? 'den dypeste åpningen' : 'åpningen du valgte'}: ca. ${f(SCAN.last.depth)} mm dyp. Innlegget fylles opp til kanten${state.pv.rimoff ? ` ${state.pv.rimoff > 0 ? '+' : ''}${f(state.pv.rimoff)} mm` : ''}.` : '';
       };
@@ -3213,6 +3531,7 @@ if (EMBED) {
         c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
         const g = c.getContext('2d'); g.fillStyle = '#f3f6f9'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
         thumb = c.toDataURL('image/jpeg', 0.8);
+        if (state.shape === 'quote' && quotePhoto.url) thumb = quotePhoto.url;
       } catch (e) { /* uten miniatyr */ }
       window.parent.BK3D_ADD({
         name: shapeName(state.shape), summary: summary(), price: state.price ? state.price.price : null,
