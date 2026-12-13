@@ -3105,43 +3105,142 @@ function zipStore(files) {                  // enkel zip uten komprimering: [[na
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'model/3mf' });
 }
+/* Bambu Studio-prosjekt: P1S 0,4 mm, «0.20mm Standard @BBL X1C», Bambu-filament (fra Bambu Studio 01.10.02.76-profilene) */
+const BBL_CFG_GZ = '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';
+let BBL_CFG = null;
+try {
+  if (window.DecompressionStream) {
+    const bin = atob(BBL_CFG_GZ), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(t => { BBL_CFG = JSON.parse(t); }).catch(() => {});
+  }
+} catch (e) { /* da blir 3MF-en en vanlig 3MF uten innstillinger */ }
+// Litt sterkere deler for bruksting, mer fyll for lithofan
+const BBL_STRONG = new Set(['pipe', 'reducer', 'coupler', 'endcap', 'clamp', 'bracket', 'spacer', 'knob', 'hook', 'cable', 'box', 'gfbin', 'gfbase', 'gftool', 'gfplate', 'gfholes', 'shelf', 'phone', 'wheel', 'gear', 'hinge', 'handle', 'fit', 'scan', 'quote']);
+function bblProjectSettings(nFil, cols) {
+  const c = JSON.parse(JSON.stringify(BBL_CFG.base)), f = BBL_CFG.fil[state.material] || BBL_CFG.fil.PLA;
+  for (const k in f) c[k] = Array(nFil).fill(f[k]);
+  c.filament_colour = cols;
+  c.flush_volumes_matrix = []; for (let i = 0; i < nFil; i++) for (let j = 0; j < nFil; j++) c.flush_volumes_matrix.push(i === j ? '0' : '280');
+  c.flush_volumes_vector = Array(nFil * 2).fill('140');
+  if (BBL_STRONG.has(state.shape)) { c.wall_loops = '3'; c.sparse_infill_density = '25%'; }
+  if (state.shape === 'litho') { c.sparse_infill_density = '100%'; c.wall_loops = '2'; }
+  return c;
+}
 function threeMF() {
   const saved = display.rotation.x;
   display.rotation.x = 0; display.updateMatrixWorld(true);
   const groups = { base: [], text: [] }, v = new THREE.Vector3();
   model.traverse(o => { if (o.isMesh) (o.material === textMat ? groups.text : groups.base).push(o); });
+  const two = groups.text.length > 0;
+  // Bambu Studio vil ha objektet sentrert i sitt eget koordinatsystem og plassert på platen med «build»-transformen
+  const bb = new THREE.Box3(); for (const o of [...groups.base, ...groups.text]) bb.expandByObject(o);
+  const ctr = bb.getCenter(new THREE.Vector3()), hz = (bb.max.z - bb.min.z) / 2;
+  const bbl = !!BBL_CFG, off = bbl ? ctr : new THREE.Vector3();
   const meshXml = list => {                 // felles hjørnepunkter (avrundet til 1 µm), trekanter med indekser
     const map = new Map(), verts = [], tris = [];
     const id = () => { const k = Math.round(v.x * 1000) + ',' + Math.round(v.y * 1000) + ',' + Math.round(v.z * 1000); let i = map.get(k); if (i === undefined) { i = verts.length; map.set(k, i); verts.push(`<vertex x="${+v.x.toFixed(4)}" y="${+v.y.toFixed(4)}" z="${+v.z.toFixed(4)}"/>`); } return i; };
     for (const o of list) {
       const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
       for (let i = 0; i + 2 < n; i += 3) {
-        const t = [0, 1, 2].map(k => { v.fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); return id(); });
+        const t = [0, 1, 2].map(k => { v.fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(o.matrixWorld).sub(off); return id(); });
         if (t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2]) tris.push(`<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`);
       }
     }
     return `<mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh>`;
   };
-  const two = groups.text.length > 0, objs = [], comps = [];
+  const esc = t => String(t).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const title = esc(shapeName(state.shape));
   const col = c => c[1].toUpperCase() + 'FF';
-  let id = 2;
-  objs.push(`<object id="${id}" name="${two ? 'Del' : shapeName(state.shape).replace(/[<&"]/g, '')}" type="model" pid="1" pindex="0">${meshXml(groups.base)}</object>`); comps.push(id++);
-  if (two) { objs.push(`<object id="${id}" name="Tekst" type="model" pid="1" pindex="1">${meshXml(groups.text)}</object>`); comps.push(id++); }
-  const top = id;
-  display.rotation.x = saved; display.updateMatrixWorld(true);
-  objs.push(`<object id="${top}" name="${shapeName(state.shape).replace(/[<&"]/g, '')}" type="model"><components>${comps.map(c => `<component objectid="${c}"/>`).join('')}</components></object>`);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  const c2 = state.twoColor ? state.textColor : state.color;
+  const enc = new TextEncoder();
+  let parts, png = null;
+  if (!bbl) {
+    const objs = [], comps = [];
+    let id = 2;
+    objs.push(`<object id="${id}" name="${two ? 'Del' : title}" type="model" pid="1" pindex="0">${meshXml(groups.base)}</object>`); comps.push(id++);
+    if (two) { objs.push(`<object id="${id}" name="Tekst" type="model" pid="1" pindex="1">${meshXml(groups.text)}</object>`); comps.push(id++); }
+    const top = id;
+    objs.push(`<object id="${top}" name="${title}" type="model"><components>${comps.map(c => `<component objectid="${c}"/>`).join('')}</components></object>`);
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="nb-NO" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-<metadata name="Title">${shapeName(state.shape).replace(/[<&"]/g, '')}</metadata><metadata name="Application">Bakkland Multiservice 3D-verktøy</metadata>
-<resources><basematerials id="1"><base name="${state.color[0]}" displaycolor="${col(state.color)}"/><base name="${(state.twoColor ? state.textColor : state.color)[0]}" displaycolor="${col(state.twoColor ? state.textColor : state.color)}"/></basematerials>
+<metadata name="Title">${title}</metadata><metadata name="Application">Bakkland Multiservice 3D-verktøy</metadata>
+<resources><basematerials id="1"><base name="${esc(state.color[0])}" displaycolor="${col(state.color)}"/><base name="${esc(c2[0])}" displaycolor="${col(c2)}"/></basematerials>
 ${objs.join('\n')}</resources>
 <build><item objectid="${top}"/></build>
 </model>`;
-  const enc = new TextEncoder();
+    parts = [['3D/3dmodel.model', enc.encode(xml)]];
+  } else {
+    const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"';
+    const uid = n => `0000000${n}-61cb-4c03-9d28-80fed5dfa1dc`;
+    const sub = [`<object id="1" p:uuid="${uid(1)}" type="model">${meshXml(groups.base)}</object>`];
+    if (two) sub.push(`<object id="2" p:uuid="${uid(2)}" type="model">${meshXml(groups.text)}</object>`);
+    const objModel = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${NS}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n${sub.join('\n')}\n </resources>\n <build/>\n</model>\n`;
+    const today = new Date().toISOString().slice(0, 10);
+    const T = `1 0 0 0 1 0 0 0 1 128 128 ${+hz.toFixed(4)}`;
+    const comps = sub.map((_, i) => `<component p:path="/3D/Objects/object_1.model" objectid="${i + 1}" p:uuid="${uid(i + 3)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`).join('');
+    const main = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" ${NS}>
+ <metadata name="Application">BambuStudio-01.10.02.76</metadata>
+ <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <metadata name="Title">${title}</metadata>
+ <metadata name="Designer">Bakkland Multiservice</metadata>
+ <metadata name="CreationDate">${today}</metadata>
+ <metadata name="ModificationDate">${today}</metadata>
+ <resources>
+  <object id="3" p:uuid="${uid(5)}" type="model"><components>${comps}</components></object>
+ </resources>
+ <build p:uuid="${uid(6)}"><item objectid="3" p:uuid="${uid(7)}" transform="${T}" printable="1"/></build>
+</model>
+`;
+    const I = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1';
+    const partXml = (id, name, ext) => `  <part id="${id}" subtype="normal_part">\n   <metadata key="name" value="${name}"/>\n   <metadata key="matrix" value="${I}"/>\n   <metadata key="extruder" value="${ext}"/>\n  </part>`;
+    const ms = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+ <object id="3">
+  <metadata key="name" value="${title}"/>
+  <metadata key="extruder" value="1"/>
+${partXml(1, two ? 'Del' : title, 1)}${two ? '\n' + partXml(2, 'Tekst', 2) : ''}
+ </object>
+ <plate>
+  <metadata key="plater_id" value="1"/>
+  <metadata key="plater_name" value=""/>
+  <metadata key="locked" value="false"/>
+  <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>
+  <model_instance>
+   <metadata key="object_id" value="3"/>
+   <metadata key="instance_id" value="0"/>
+   <metadata key="identify_id" value="1"/>
+  </model_instance>
+ </plate>
+ <assemble>
+  <assemble_item object_id="3" instance_id="0" transform="${T}" offset="0 0 0"/>
+ </assemble>
+</config>
+`;
+    const cols = two ? [state.color[1].toUpperCase(), c2[1].toUpperCase()] : [state.color[1].toUpperCase()];
+    const ps = JSON.stringify(bblProjectSettings(cols.length, cols), null, 4);
+    try {
+      renderer.render(scene, camera);
+      const src = renderer.domElement, cv = document.createElement('canvas'), k = 512 / Math.max(src.width, src.height);
+      cv.width = Math.round(src.width * k); cv.height = Math.round(src.height * k);
+      cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+      const d = atob(cv.toDataURL('image/png').split(',')[1]); png = new Uint8Array(d.length); for (let i = 0; i < d.length; i++) png[i] = d.charCodeAt(i);
+    } catch (e) { png = null; }
+    parts = [
+      ['3D/3dmodel.model', enc.encode(main)],
+      ['3D/_rels/3dmodel.model.rels', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>')],
+      ['3D/Objects/object_1.model', enc.encode(objModel)],
+      ['Metadata/model_settings.config', enc.encode(ms)],
+      ['Metadata/project_settings.config', enc.encode(ps)],
+      ['Metadata/slice_info.config', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <header>\n    <header_item key="X-BBL-Client-Type" value="slicer"/>\n    <header_item key="X-BBL-Client-Version" value="01.10.02.76"/>\n  </header>\n</config>\n')],
+    ];
+    if (png) parts.push(['Metadata/plate_1.png', png]);
+  }
+  display.rotation.x = saved; display.updateMatrixWorld(true);
   return zipStore([
-    ['[Content_Types].xml', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')],
-    ['_rels/.rels', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')],
-    ['3D/3dmodel.model', enc.encode(xml)],
+    ['[Content_Types].xml', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="gcode" ContentType="text/x.gcode"/></Types>')],
+    ['_rels/.rels', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>' + (png ? '<Relationship Target="/Metadata/plate_1.png" Id="rel-2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>' : '') + '</Relationships>')],
+    ...parts,
   ]);
 }
 const b64 = async blob => { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
