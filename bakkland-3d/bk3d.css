@@ -27,3 +27,12 @@ body.bk3d-open .builder>.preview-panel>:not(.bk-drawer){display:none!important}
 .bk3d-total{margin:8px 0 0;font-size:14px}
 .bk3d-total small{display:block;color:#526b7c;font-size:12px;margin-top:2px}
 @media (max-width:640px){.bk3d-panel iframe{height:calc(100vh - 90px);min-height:560px}.bk3d-bar{padding:10px 12px}}
+.bk3d-cartbtn{display:none;margin-left:auto;border:1px solid #d9e2e8;background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;color:#13263a}
+@media (max-width:760px){
+body.bk3d-open{overflow:hidden!important}
+body.bk3d-open .bk3d-panel:not([hidden]){position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;margin:0;border:0;border-radius:0;box-shadow:none;display:flex;flex-direction:column;height:100vh;height:100dvh}
+body.bk3d-open .bk3d-panel iframe{flex:1 1 auto;height:auto;min-height:0}
+.bk3d-bar{flex:0 0 auto;gap:10px}
+.bk3d-back{padding:7px 12px}
+.bk3d-cartbtn{display:inline-block}
+}

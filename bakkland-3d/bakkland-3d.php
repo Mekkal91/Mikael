@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Bakkland 3D-print
  * Description: 3D-print som eget valg i designverktøyet, i samme handlekurv som vinyl. Tar imot 3D-bestillinger med 3MF- og STL-filer, med knapp for å åpne dem i Bambu Studio.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Bakkland Multiservice
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) exit;
 
-define('BK3D_VER', '1.1.0');
+define('BK3D_VER', '1.2.0');
 
 /** Lenke som åpner filen rett i Bambu Studio (Windows/Linux: bambustudio://open?file=…). */
 function bk3d_bambu_link($url) { return 'bambustudio://open?file=' . rawurlencode($url); }

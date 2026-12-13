@@ -54,6 +54,7 @@
     if (b.textContent !== String(n)) b.textContent = n;
     var btn = b.closest('.bk-cart-btn');
     if (btn) { btn.classList.toggle('has-items', n > 0); btn.setAttribute('aria-label', 'Åpne handlekurven (' + n + ' stk)'); }
+    var mb = q('.bk3d-cartn'); if (mb && mb.textContent !== String(n)) mb.textContent = n;
     writing = false;
   }
 
@@ -181,18 +182,20 @@
     if (!panel) {
       panel = document.createElement('section');
       panel.className = 'bk3d-panel';
-      panel.innerHTML = '<div class="bk3d-bar"><button type="button" class="bk3d-back">← Tilbake til valg</button><strong>3D-print</strong></div>';
+      panel.innerHTML = '<div class="bk3d-bar"><button type="button" class="bk3d-back">← Tilbake til valg</button><strong>3D-print</strong><button type="button" class="bk3d-cartbtn" aria-label="Åpne handlekurven">🛒 <span class="bk3d-cartn">0</span></button></div>';
       frame = document.createElement('iframe');
       frame.title = 'Design for 3D-print';
       frame.setAttribute('allow', 'fullscreen; clipboard-write');
       panel.appendChild(frame);
       builder.parentNode.insertBefore(panel, builder);
       q('.bk3d-back', panel).addEventListener('click', close3d);
+      q('.bk3d-cartbtn', panel).addEventListener('click', function () { var b = q('.bk-cart-btn'); if (b) b.click(); });
     }
     if (!frame.src) frame.src = CFG.app;
     panel.hidden = false;
     document.body.classList.add('bk3d-open');
-    panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    badge();
+    if (!matchMedia('(max-width: 760px)').matches) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function close3d() {
     var builder = q('.builder');

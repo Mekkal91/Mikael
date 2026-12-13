@@ -64,6 +64,11 @@
     body.edit main { position: sticky; top: 0; z-index: 5; height: 46vh; min-height: 260px; border-bottom: 1px solid var(--line); background: var(--bg); }
     body.edit aside h1 { display: none; }
     body.edit aside { border-top: 0; }
+    /* Telefon: forhåndsvisningen står fast øverst, bare valgene under ruller (fungerer også inne i en iframe på iPhone) */
+    body.edit { overflow: hidden; }
+    body.edit .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+    body.edit main { position: relative; top: auto; flex: 0 0 auto; height: 44%; min-height: 220px; }
+    body.edit aside { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 40px; }
   }
   /* Steg 1: velg hva du vil lage. Steg 2: forhåndsvisning + valg for det du valgte */
   body.pick main, body.pick aside > fieldset:not(#shapesFs), body.pick .price, body.pick .actions, body.pick .editbar { display: none !important; }
@@ -3306,7 +3311,7 @@ let editPushed = false;
 function setMode(m) {
   document.body.classList.toggle('pick', m === 'pick');
   document.body.classList.toggle('edit', m === 'edit');
-  window.scrollTo(0, 0);
+  window.scrollTo(0, 0); const as = document.querySelector('aside'); if (as) as.scrollTop = 0;
   if (m === 'edit') requestAnimationFrame(() => { resize(); frame(); });
 }
 function openEditor(push = true) {
