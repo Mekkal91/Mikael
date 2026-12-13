@@ -770,8 +770,10 @@ function cutterOutline(form, S) {
     let best = null, ba = 0;
     for (const sh of r.shapes) { const pts = sh.getPoints(32), a = Math.abs(THREE.ShapeUtils.area(pts)); if (a > ba) { ba = a; best = pts; } }
     if (!best) return cutterOutline('rund', S);
-    const k = S / Math.max(r.w, r.h), out = [];
-    for (const v of best) { const q = new THREE.Vector2(v.x * k, v.y * k); if (!out.length || q.distanceTo(out[out.length - 1]) > 0.5) out.push(q); }
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const v of best) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+    const k = S / Math.max(x1 - x0, y1 - y0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2, out = [];
+    for (const v of best) { const q = new THREE.Vector2((v.x - mx) * k, (v.y - my) * k); if (!out.length || q.distanceTo(out[out.length - 1]) > 0.5) out.push(q); }
     return G.cleanPts(out);
   }
   if (form === 'hjerte') shape = heartShape(S);
