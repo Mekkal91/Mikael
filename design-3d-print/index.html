@@ -3653,7 +3653,7 @@ new ResizeObserver(resize).observe(view);
 resize();
 selectShape('keychain');
 // Åpnet fra en delelenke? (#design=…)
-{ const m = location.hash.match(/design=([\w-]+)/); if (m) { applyDesign(m[1]); openEditor(false); } }
+{ const m = location.hash.match(/design=([\w-]+)/); if (m) { if (/edit=1/.test(location.hash) && window.BK3D_EDIT) window.BK3D_EDIT(m[1]); else { applyDesign(m[1]); openEditor(false); } } }
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 
 // For testing / integrasjon
