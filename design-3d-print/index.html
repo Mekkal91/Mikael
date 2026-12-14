@@ -3409,6 +3409,34 @@ function syncLabels() {
   $('thickVal').textContent = `${String(state.thick).replace('.', ',')} mm`;
   $('textSizeVal').textContent = `${state.textSize} %`;
 }
+/* Opplastede filer (STL, SVG, bilder) huskes per mal, så «Endre» i handlekurven kan åpne delen med samme fil */
+const UPLOADS = {};
+let restoringUpload = false;
+function noteUpload(shape, kind, file) { UPLOADS[shape] = { shape, kind, name: file.name, type: file.type || '', blob: file }; }
+async function restoreUpload(src) {
+  if (!src || !src.blob || src.shape !== state.shape) return;
+  const keep = JSON.parse(JSON.stringify(state.pv || {})), blob = src.blob, name = src.name || 'fil';
+  UPLOADS[src.shape] = src;
+  try {
+    if (src.kind === 'svg') { loadSvgText(await blob.text(), name); }
+    else if (src.kind === 'stl') { stlUpload = { geo: parseSTL(await blob.arrayBuffer(), name), name }; }
+    else if (src.kind === 'litho' || src.kind === 'quote') {
+      const url = URL.createObjectURL(blob), img = new Image(); img.src = url; await img.decode();
+      if (src.kind === 'litho') litho = { img, name };
+      else {
+        const k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        quotePhoto = { url: c.toDataURL('image/jpeg', 0.82), name, blob };
+      }
+    } else if (src.kind === 'trace' && window.DataTransfer) {   // bildet leses på nytt; hjørner og pensel må justeres igjen
+      const inp = document.querySelector('#paramFs input[type=file]');
+      if (inp) { const dt = new DataTransfer(); dt.items.add(new File([blob], name, { type: src.type || 'image/jpeg' })); inp.files = dt.files; restoringUpload = true; inp.onchange(); restoringUpload = false; }
+      return;
+    }
+    Object.assign(state.pv, keep); renderParams(); rebuild(); frame();
+  } catch (e) { console.warn('Kunne ikke hente opplastet fil', e); alertBox('Fant ikke den opplastede filen igjen. Last den opp på nytt.'); }
+}
+window.BK3D_SRC = src => restoreUpload(src);
 function selectShape(shape, refit = true) {
   state.shape = shape; scanPickMode = null;
   const tpl = TEMPLATES[shape];
@@ -3478,10 +3506,12 @@ function renderParams() {
         const file = inp.files && inp.files[0];
         if (!file) return;
         if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') {   // SVG valgt her: lag 3D-logo av den
+          noteUpload('svglogo', 'svg', file);
           try { loadSvgText(await file.text(), file.name); selectShape('svglogo'); openEditor(false); alertBox('SVG-filen er gjort om til en 3D-logo.'); }
           catch (e) { alertBox(e.message); }
           return;
         }
+        noteUpload(state.shape, 'stl', file);
         showStatus(`Leser «${file.name}» (${(file.size / 1e6).toFixed(1).replace('.', ',')} MB) …`);
         await new Promise(r => setTimeout(r, 50));
         try {
@@ -3511,6 +3541,7 @@ function renderParams() {
       const showImg = () => { img.hidden = !quotePhoto.url; if (quotePhoto.url) img.src = quotePhoto.url; };
       inp.onchange = () => {
         const file = inp.files && inp.files[0]; if (!file) return;
+        noteUpload(state.shape, 'quote', file);
         const im = new Image(), url = URL.createObjectURL(file);
         im.onload = () => {                    // skaler ned så bildet er lett å sende
           const k = Math.min(1, 1200 / Math.max(im.width, im.height)), c = document.createElement('canvas');
@@ -3529,6 +3560,7 @@ function renderParams() {
       inp.onchange = async () => {
         const file = inp.files && inp.files[0];
         if (!file) return;
+        noteUpload(state.shape, 'svg', file);
         try { loadSvgText(await file.text(), file.name); rebuild(); frame(); }
         catch (e) { alertBox(e.message); }
       };
@@ -3659,6 +3691,7 @@ function renderParams() {
       inp.onchange = () => {
         const file = inp.files && inp.files[0];
         if (!file) return;
+        if (!restoringUpload) noteUpload(state.shape, 'trace', file);
         const img = new Image(), url = URL.createObjectURL(file);
         msg.textContent = 'Leser bildet …';
         img.onload = () => setTimeout(() => {
@@ -3689,6 +3722,7 @@ function renderParams() {
         const file = inp.files && inp.files[0];
         if (!file) return;
         const img = new Image(), url = URL.createObjectURL(file);
+        noteUpload(state.shape, 'litho', file);
         img.onload = () => { litho = { img, name: file.name }; rebuild(); frame(); };
         img.onerror = () => alertBox('Kunne ikke lese bildet. Prøv et JPG- eller PNG-bilde.');
         img.src = url;
@@ -3723,7 +3757,7 @@ if (EMBED) {
   // «Endre» i handlekurven: åpne delen igjen og oppdater den i stedet for å legge til en ny
   let editing = false;
   const setEditing = on => { editing = on; ob.textContent = on ? 'Oppdater i handlekurven' : 'Legg i handlekurv'; };
-  window.BK3D_EDIT = code => { applyDesign(code); openEditor(false); setEditing(true); requestAnimationFrame(() => { resize(); frame(); }); };
+  window.BK3D_EDIT = (code, src) => { applyDesign(code); openEditor(false); setEditing(true); if (src) restoreUpload(src); requestAnimationFrame(() => { resize(); frame(); }); };
   window.BK3D_NEW = () => { setEditing(false); setMode('pick'); };
   window.BK3D_PICKED = () => { if (editing) setEditing(false); };
   ob.onclick = async () => {
@@ -3755,7 +3789,7 @@ if (EMBED) {
       window.parent.BK3D_ADD({
         name: shapeName(state.shape), summary: summary(), price: state.price ? state.price.price : null,
         material: state.material, color: state.color[0], dims: state.dims.map(v => Math.round(v * 10) / 10),
-        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb, mf3, photo, replace: editing,
+        design: designCode(), fileName: fileName(), stl: btoa(bin), thumb, mf3, photo, replace: editing, src: UPLOADS[state.shape] || null,
       });
       alertBox(editing ? 'Delen er oppdatert i handlekurven.' : 'Lagt i handlekurven. Du kan lage flere deler eller gå tilbake og legge til vinyl.');
       setEditing(false);

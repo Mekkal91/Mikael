@@ -109,7 +109,7 @@
     e.preventDefault(); e.stopPropagation();
     var it = find(b); if (!it) return;
     var act = b.getAttribute('data-act');
-    if (act === 'edit') { editId = it.id; var c = q('.bk-drawer-close'); if (c && document.body.classList.contains('bk-cart-open')) c.click(); open3d(it.design || ''); return; }
+    if (act === 'edit') { editId = it.id; var c = q('.bk-drawer-close'); if (c && document.body.classList.contains('bk-cart-open')) c.click(); open3d(it.design || '', it.src || null); return; }
     if (act === 'remove') { items = items.filter(function (i) { return i !== it; }); drop(it.id); render(); return; }
     it.quantity = Math.max(1, Math.min(1000, it.quantity + (act === 'plus' ? 1 : -1)));
     save(it); render();
@@ -131,11 +131,12 @@
     var it = {
       id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), added: Date.now(),
       name: d.name, line: [d.material, d.color, (d.dims || []).map(function (v) { return String(v).replace('.', ','); }).join(' × ') + ' mm'].join(' · '),
-      summary: d.summary, price: d.price, quantity: 1, design: d.design, fileName: d.fileName, stl: d.stl, thumb: d.thumb, mf3: d.mf3 || '', photo: d.photo || ''
+      summary: d.summary, price: d.price, quantity: 1, design: d.design, fileName: d.fileName, stl: d.stl, thumb: d.thumb, mf3: d.mf3 || '', photo: d.photo || '', src: d.src || null
     };
     if (old) {
       it.id = old.id; it.added = old.added; it.quantity = old.quantity;
       if (!it.photo && old.photo) { it.photo = old.photo; it.thumb = old.thumb; }
+      if (!it.src && old.src && old.src.shape === (d.src && d.src.shape || old.src.shape)) it.src = old.src;
       items[items.indexOf(old)] = it;
     } else items.push(it);
     save(it); render();
@@ -202,7 +203,8 @@
 
   /* ---------- Fjerde valg i «Hva vil du lage?» ---------- */
   var panel = null, frame = null;
-  function open3d(design) {
+  var pendingSrc = null;
+  function open3d(design, src) {
     var builder = q('.builder');
     if (!panel) {
       panel = document.createElement('section');
@@ -218,8 +220,19 @@
     }
     if (design) {
       var w = null; try { w = frame.src && frame.contentWindow; } catch (e) {}
-      if (w && typeof w.BK3D_EDIT === 'function') w.BK3D_EDIT(design);
-      else frame.src = CFG.app + '#design=' + encodeURIComponent(design) + '&edit=1';
+      if (w && typeof w.BK3D_EDIT === 'function') w.BK3D_EDIT(design, src);
+      else {
+        // Opplastet fil (STL/SVG/bilde) kan ikke gå i lenken: gis til verktøyet når det er lastet
+        pendingSrc = src || null;
+        frame.src = CFG.app + '#design=' + encodeURIComponent(design) + '&edit=1';
+        if (pendingSrc) {
+          var tries = 0, t = setInterval(function () {
+            var cw = null; try { cw = frame.contentWindow; } catch (e) {}
+            if (cw && typeof cw.BK3D_SRC === 'function' && cw.document.readyState === 'complete') { clearInterval(t); var s = pendingSrc; pendingSrc = null; setTimeout(function () { cw.BK3D_SRC(s); }, 300); }
+            else if (++tries > 100) clearInterval(t);
+          }, 150);
+        }
+      }
     } else {
       editId = null;
       if (!frame.src) frame.src = CFG.app;
