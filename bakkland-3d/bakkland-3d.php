@@ -2,18 +2,19 @@
 /**
  * Plugin Name: Bakkland 3D-print
  * Description: 3D-print som eget valg i designverktøyet, i samme handlekurv som vinyl. Tar imot 3D-bestillinger med 3MF- og STL-filer, med knapp for å åpne dem i Bambu Studio.
- * Version: 1.3.2
+ * Version: 1.4.0
  * Author: Bakkland Multiservice
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) exit;
 
-define('BK3D_VER', '1.3.2');
+define('BK3D_VER', '1.4.0');
 
 /** Lenke som åpner filen rett i Bambu Studio (Windows/Linux: bambustudio://open?file=…). */
 function bk3d_bambu_link($url) { return 'bambustudio://open?file=' . rawurlencode($url); }
-function bk3d_file_buttons($i) {
+function bk3d_file_buttons($i, $post_id = 0, $n = -1) {
 	$h = '';
+	if (!empty($i['file3mf']) && $post_id && $n >= 0) $h .= bk3d_print_button($post_id, $n) . ' ';
 	if (!empty($i['file3mf'])) $h .= '<a class="button button-primary" href="' . esc_url(bk3d_bambu_link($i['file3mf']), ['bambustudio']) . '">Åpne i Bambu Studio</a> <a class="button" href="' . esc_url($i['file3mf']) . '" download>3MF</a> ';
 	if (!empty($i['file'])) $h .= '<a class="button" href="' . esc_url($i['file']) . '" download>STL</a>';
 	return $h;
@@ -47,7 +48,7 @@ add_action('manage_bk3d_order_posts_custom_column', function ($col, $id) {
 	$c = (array) get_post_meta($id, '_bk3d_customer', true);
 	$items = (array) get_post_meta($id, '_bk3d_items', true);
 	if ($col === 'bk3d_customer') echo esc_html(trim(($c['name'] ?? '') . ' ' . ($c['companyName'] ? '(' . $c['companyName'] . ')' : ''))) . '<br>' . esc_html(trim(($c['phone'] ?? '') . ' ' . ($c['email'] ?? '')));
-	if ($col === 'bk3d_files') foreach ($items as $i) echo '<div style="margin:2px 0">' . bk3d_file_buttons($i) . '</div>';
+	if ($col === 'bk3d_files') foreach (array_values($items) as $n => $i) echo '<div style="margin:2px 0">' . bk3d_file_buttons($i, $id, $n) . '</div>';
 	if ($col === 'bk3d_items') echo esc_html(array_sum(array_map(function ($i) { return (int) ($i['quantity'] ?? 1); }, $items)) . ' stk');
 	if ($col === 'bk3d_total') { $t = get_post_meta($id, '_bk3d_total', true); echo $t !== '' ? esc_html('ca. ' . number_format_i18n((float) $t, 0) . ' kr') : '–'; }
 	if ($col === 'bk3d_vinyl') { $v = (int) get_post_meta($id, '_bk3d_vinyl', true); echo $v ? '<a href="' . esc_url(admin_url('post.php?post=' . $v . '&action=edit')) . '">#' . $v . '</a>' : '–'; }
@@ -66,14 +67,96 @@ function bk3d_details_box($post) {
 	if ($vinyl) echo '<p>Vinyl i samme bestilling: <a href="' . esc_url(admin_url('post.php?post=' . $vinyl . '&action=edit')) . '">#' . $vinyl . '</a></p>';
 	if ($notes !== '') echo '<h3>Kommentar</h3><p>' . nl2br(esc_html($notes)) . '</p>';
 	echo '<h3>3D-deler</h3><table class="widefat striped"><thead><tr><th>Del</th><th>Antall</th><th>Veil. pris per stk</th><th>3D-fil</th></tr></thead><tbody>';
-	foreach ($items as $i) {
+	foreach (array_values($items) as $n => $i) {
 		echo '<tr><td><strong>' . esc_html($i['name']) . '</strong><br><small>' . nl2br(esc_html($i['summary'])) . '</small>';
 		if (!empty($i['design'])) echo '<br><small><a href="' . esc_url(home_url('/?bk3d_app=1#design=' . rawurlencode($i['design']))) . '" target="_blank">Åpne designet i 3D-verktøyet</a></small>';
 		if (!empty($i['photo'])) echo '<br><a href="' . esc_url($i['photo']) . '" target="_blank"><img src="' . esc_url($i['photo']) . '" alt="Kundens bilde" style="max-width:240px;max-height:180px;margin-top:6px;border-radius:6px"></a>';
-		echo '</td><td>' . (int) $i['quantity'] . '</td><td>' . ($i['price'] !== null ? esc_html('ca. ' . number_format_i18n((float) $i['price'], 0) . ' kr') : '–') . '</td><td>' . bk3d_file_buttons($i) . '</td></tr>';
+		echo '</td><td>' . (int) $i['quantity'] . '</td><td>' . ($i['price'] !== null ? esc_html('ca. ' . number_format_i18n((float) $i['price'], 0) . ' kr') : '–') . '</td><td>' . bk3d_file_buttons($i, $post->ID, $n) . '</td></tr>';
 	}
 	echo '</tbody></table>';
 	if ($total !== '') echo '<p><strong>Veiledende sum 3D: ca. ' . esc_html(number_format_i18n((float) $total, 0)) . ' kr</strong> (bekreftes før print)</p>';
+}
+
+/* ---------- Print-agent på PC-en: kø med jobber ----------
+   «Send til printer» legger en jobb i køen. Programmet på verkstedets PC henter jobbene
+   (med en hemmelig nøkkel), slicer filen med Bambu Studio og legger den på printerens SD-kort. */
+function bk3d_agent_token() {
+	$t = (string) get_option('bk3d_agent_token', '');
+	if (strlen($t) < 32) { $t = wp_generate_password(40, false, false); update_option('bk3d_agent_token', $t, false); }
+	return $t;
+}
+function bk3d_jobs() { $j = get_option('bk3d_jobs', []); return is_array($j) ? $j : []; }
+function bk3d_save_jobs($j) {
+	uasort($j, function ($a, $b) { return $b['time'] <=> $a['time']; });
+	update_option('bk3d_jobs', array_slice($j, 0, 60, true), false);
+}
+function bk3d_job_for($post_id, $n) {
+	foreach (bk3d_jobs() as $id => $j) if ((int) $j['post'] === (int) $post_id && (int) $j['item'] === (int) $n) return $j + ['id' => $id];
+	return null;
+}
+function bk3d_status_text($j) {
+	$s = ['ventende' => 'Venter på PC-en', 'henter' => 'PC-en henter filen', 'slicer' => 'Slicer', 'sender' => 'Sender til printeren', 'ferdig' => 'Ligger på printerens SD-kort', 'feil' => 'Feil'];
+	$t = $s[$j['status']] ?? $j['status'];
+	if (!empty($j['msg'])) $t .= ': ' . $j['msg'];
+	return $t . ' (' . wp_date('j.n. H:i', (int) ($j['updated'] ?? $j['time'])) . ')';
+}
+function bk3d_print_button($post_id, $n) {
+	$url = wp_nonce_url(admin_url('admin-post.php?action=bk3d_print&post=' . (int) $post_id . '&item=' . (int) $n), 'bk3d_print_' . $post_id . '_' . $n);
+	$j = bk3d_job_for($post_id, $n);
+	$h = '<a class="button button-primary" href="' . esc_url($url) . '">' . ($j ? 'Send på nytt' : 'Send til printer') . '</a>';
+	if ($j) $h .= '<br><small style="color:' . ($j['status'] === 'feil' ? '#b32d2e' : ($j['status'] === 'ferdig' ? '#007017' : '#50575e')) . '">' . esc_html(bk3d_status_text($j)) . '</small><br>';
+	return $h;
+}
+add_action('admin_post_bk3d_print', function () {
+	$post_id = (int) ($_GET['post'] ?? 0); $n = (int) ($_GET['item'] ?? -1);
+	if (!current_user_can('edit_post', $post_id)) wp_die('Ingen tilgang.');
+	check_admin_referer('bk3d_print_' . $post_id . '_' . $n);
+	$items = array_values((array) get_post_meta($post_id, '_bk3d_items', true));
+	if (empty($items[$n]['file3mf'])) wp_die('Denne delen har ingen 3MF-fil.');
+	$jobs = bk3d_jobs();
+	foreach ($jobs as $id => $j) if ((int) $j['post'] === $post_id && (int) $j['item'] === $n) unset($jobs[$id]);
+	$jobs['j' . $post_id . '-' . $n . '-' . time()] = [
+		'post' => $post_id, 'item' => $n, 'name' => (string) ($items[$n]['name'] ?? '3D-del'), 'file' => $items[$n]['file3mf'],
+		'quantity' => (int) ($items[$n]['quantity'] ?? 1), 'status' => 'ventende', 'msg' => '', 'time' => time(), 'updated' => time(),
+	];
+	bk3d_save_jobs($jobs);
+	wp_safe_redirect(wp_get_referer() ?: admin_url('edit.php?post_type=bk3d_order'));
+	exit;
+});
+// Siden «Print-agent» under 3D-bestillinger: nøkkelen og nedlasting av programmet
+add_action('admin_menu', function () {
+	add_submenu_page('edit.php?post_type=bakkland_order', 'Print-agent', 'Print-agent (PC)', 'manage_options', 'bk3d-agent', 'bk3d_agent_page');
+});
+function bk3d_agent_page() {
+	if (isset($_POST['bk3d_new_token']) && check_admin_referer('bk3d_new_token')) delete_option('bk3d_agent_token');
+	$tok = bk3d_agent_token(); $seen = (int) get_option('bk3d_agent_seen', 0);
+	echo '<div class="wrap"><h1>Print-agent på PC-en</h1>';
+	echo '<p>Programmet på verkstedets PC henter jobbene du sender med «Send til printer», slicer dem med Bambu Studio og legger dem på SD-kortet i printeren.</p>';
+	echo '<p><strong>Sist sett:</strong> ' . ($seen ? esc_html(wp_date('j.n.Y H:i:s', $seen)) : 'aldri') . '</p>';
+	echo '<p><a class="button button-primary" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=bk3d_agent_dl'), 'bk3d_agent_dl')) . '">Last ned programmet (bakkland-print-agent.ps1)</a> <small>Nettadressen og nøkkelen er lagt inn i filen.</small></p>';
+	echo '<ol><li>Last ned programmet og legg det for eksempel på skrivebordet på PC-en der Bambu Studio er installert.</li><li>Høyreklikk filen og velg «Kjør med PowerShell». Første gang spør det om printerens IP-adresse og tilgangskode (printerskjermen: Innstillinger → WLAN).</li><li>La vinduet stå åpent. Trykk «Send til printer» på en 3D-bestilling, så slicer PC-en filen og legger den på SD-kortet i printeren. Start printen fra printerskjermen eller i Handy.</li></ol>';
+	echo '<form method="post">'; wp_nonce_field('bk3d_new_token');
+	echo '<p>Nøkkel: <code>' . esc_html(substr($tok, 0, 6)) . '…</code> <button class="button" name="bk3d_new_token" value="1" onclick="return confirm(\'Lage ny nøkkel? Programmet på PC-en må lastes ned på nytt.\')">Lag ny nøkkel</button></p></form>';
+	echo '<h2>Siste jobber</h2><table class="widefat striped"><thead><tr><th>Bestilling</th><th>Del</th><th>Status</th></tr></thead><tbody>';
+	foreach (bk3d_jobs() as $j) echo '<tr><td><a href="' . esc_url(admin_url('post.php?post=' . (int) $j['post'] . '&action=edit')) . '">#' . (int) $j['post'] . '</a></td><td>' . esc_html($j['name']) . '</td><td>' . esc_html(bk3d_status_text($j)) . '</td></tr>';
+	echo '</tbody></table></div>';
+}
+add_action('admin_post_bk3d_agent_dl', function () {
+	if (!current_user_can('manage_options')) wp_die('Ingen tilgang.');
+	check_admin_referer('bk3d_agent_dl');
+	$ps = (string) @file_get_contents(__DIR__ . '/bakkland-print-agent.ps1');
+	$ps = str_replace(['__BK3D_URL__', '__BK3D_TOKEN__'], [rest_url('bakkland3d/v1/agent'), bk3d_agent_token()], $ps);
+	nocache_headers();
+	header('Content-Type: text/plain; charset=utf-8');
+	header('Content-Disposition: attachment; filename="bakkland-print-agent.ps1"');
+	echo "\xEF\xBB\xBF" . $ps; // BOM, så Windows PowerShell leser æøå riktig
+	exit;
+});
+function bk3d_agent_ok(WP_REST_Request $r) {
+	$t = (string) $r->get_header('x-bk3d-token');
+	if ($t === '' || !hash_equals(bk3d_agent_token(), $t)) return false;
+	update_option('bk3d_agent_seen', time(), false);
+	return true;
 }
 
 /* ---------- Selve 3D-verktøyet (HTML lagres i en innstilling) ---------- */
@@ -129,6 +212,20 @@ add_action('rest_api_init', function () {
 		if ($r->has_param('public')) update_option('bk3d_public', (bool) $r->get_param('public'));
 		if ($r->has_param('email') && is_email($r->get_param('email'))) update_option('bk3d_email', sanitize_email($r->get_param('email')));
 		return ['public' => bk3d_public(), 'email' => bk3d_email()];
+	}]);
+	register_rest_route('bakkland3d/v1', '/agent/jobs', ['methods' => 'GET', 'permission_callback' => 'bk3d_agent_ok', 'callback' => function () {
+		$out = [];
+		foreach (bk3d_jobs() as $id => $j) if ($j['status'] === 'ventende') $out[] = ['id' => $id, 'name' => $j['name'], 'file' => $j['file'], 'quantity' => $j['quantity'], 'order' => (int) $j['post']];
+		return ['jobs' => array_reverse($out)];
+	}]);
+	register_rest_route('bakkland3d/v1', '/agent/jobs/(?P<id>[A-Za-z0-9-]+)', ['methods' => 'POST', 'permission_callback' => 'bk3d_agent_ok', 'callback' => function ($r) {
+		$jobs = bk3d_jobs(); $id = (string) $r['id'];
+		if (!isset($jobs[$id])) return new WP_Error('bk3d_job', 'Ukjent jobb.', ['status' => 404]);
+		$st = (string) $r->get_param('status');
+		if (!in_array($st, ['henter', 'slicer', 'sender', 'ferdig', 'feil'], true)) return new WP_Error('bk3d_status', 'Ugyldig status.', ['status' => 400]);
+		$jobs[$id]['status'] = $st; $jobs[$id]['msg'] = sanitize_text_field(substr((string) $r->get_param('msg'), 0, 300)); $jobs[$id]['updated'] = time();
+		bk3d_save_jobs($jobs);
+		return ['ok' => true];
 	}]);
 	register_rest_route('bakkland3d/v1', '/orders', ['methods' => 'POST', 'callback' => 'bk3d_receive', 'permission_callback' => function () {
 		return is_user_logged_in() && bk3d_can_see();
