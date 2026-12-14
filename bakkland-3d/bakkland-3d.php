@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Bakkland 3D-print
  * Description: 3D-print som eget valg i designverktøyet, i samme handlekurv som vinyl. Tar imot 3D-bestillinger med 3MF- og STL-filer, med knapp for å åpne dem i Bambu Studio.
- * Version: 1.4.0
+ * Version: 1.4.1
  * Author: Bakkland Multiservice
  * Requires PHP: 7.4
  */
@@ -138,7 +138,7 @@ function bk3d_agent_page() {
 	echo '<form method="post">'; wp_nonce_field('bk3d_new_token');
 	echo '<p>Nøkkel: <code>' . esc_html(substr($tok, 0, 6)) . '…</code> <button class="button" name="bk3d_new_token" value="1" onclick="return confirm(\'Lage ny nøkkel? Programmet på PC-en må lastes ned på nytt.\')">Lag ny nøkkel</button></p></form>';
 	echo '<h2>Siste jobber</h2><table class="widefat striped"><thead><tr><th>Bestilling</th><th>Del</th><th>Status</th></tr></thead><tbody>';
-	foreach (bk3d_jobs() as $j) echo '<tr><td><a href="' . esc_url(admin_url('post.php?post=' . (int) $j['post'] . '&action=edit')) . '">#' . (int) $j['post'] . '</a></td><td>' . esc_html($j['name']) . '</td><td>' . esc_html(bk3d_status_text($j)) . '</td></tr>';
+	foreach (bk3d_jobs() as $j) echo '<tr><td>' . ($j['post'] ? '<a href="' . esc_url(admin_url('post.php?post=' . (int) $j['post'] . '&action=edit')) . '">#' . (int) $j['post'] . '</a>' : 'Fra designeren') . '</td><td>' . esc_html($j['name']) . '</td><td>' . esc_html(bk3d_status_text($j)) . '</td></tr>';
 	echo '</tbody></table></div>';
 }
 add_action('admin_post_bk3d_agent_dl', function () {
@@ -215,8 +215,25 @@ add_action('rest_api_init', function () {
 	}]);
 	register_rest_route('bakkland3d/v1', '/agent/jobs', ['methods' => 'GET', 'permission_callback' => 'bk3d_agent_ok', 'callback' => function () {
 		$out = [];
-		foreach (bk3d_jobs() as $id => $j) if ($j['status'] === 'ventende') $out[] = ['id' => $id, 'name' => $j['name'], 'file' => $j['file'], 'quantity' => $j['quantity'], 'order' => (int) $j['post']];
+		foreach (bk3d_jobs() as $id => $j) if ($j['status'] === 'ventende') $out[] = ['id' => $id, 'name' => $j['name'], 'file' => $j['file'], 'quantity' => $j['quantity'], 'order' => $j['post'] ? (int) $j['post'] : 'direkte'];
 		return ['jobs' => array_reverse($out)];
+	}]);
+	// Direkte fra 3D-designeren (bare administrator): lagre 3MF og legg den i køen uten bestilling
+	register_rest_route('bakkland3d/v1', '/agent/can', ['methods' => 'GET', 'permission_callback' => $admin, 'callback' => function () { return ['ok' => true]; }]);
+	register_rest_route('bakkland3d/v1', '/agent/send', ['methods' => 'POST', 'permission_callback' => $admin, 'callback' => function ($r) {
+		$mf = base64_decode((string) $r->get_param('mf3'), true);
+		if ($mf === false || strlen($mf) < 100 || substr($mf, 0, 2) !== 'PK' || strlen($mf) > 40 * 1024 * 1024) return new WP_Error('bk3d_3mf', 'Ugyldig 3MF.', ['status' => 400]);
+		$up = wp_upload_dir(); $token = wp_generate_password(24, false, false);
+		$dir = trailingslashit($up['basedir']) . 'bakkland-3d/' . $token; $url = trailingslashit($up['baseurl']) . 'bakkland-3d/' . $token;
+		if (!wp_mkdir_p($dir)) return new WP_Error('bk3d_dir', 'Kunne ikke lagre filen.', ['status' => 500]);
+		@file_put_contents($dir . '/index.php', '<?php // Stille.');
+		$fn = sanitize_file_name((string) $r->get_param('file')); if (!preg_match('/\.3mf$/i', $fn)) $fn = 'del.3mf';
+		if (file_put_contents($dir . '/' . $fn, $mf) === false) return new WP_Error('bk3d_save', 'Kunne ikke lagre filen.', ['status' => 500]);
+		$name = sanitize_text_field((string) $r->get_param('name')) ?: '3D-del';
+		$jobs = bk3d_jobs(); $id = 'jd-' . time() . '-' . wp_rand(100, 999);
+		$jobs[$id] = ['post' => 0, 'item' => -1, 'name' => $name, 'file' => $url . '/' . $fn, 'quantity' => 1, 'status' => 'ventende', 'msg' => '', 'time' => time(), 'updated' => time()];
+		bk3d_save_jobs($jobs);
+		return ['ok' => true, 'id' => $id];
 	}]);
 	register_rest_route('bakkland3d/v1', '/agent/jobs/(?P<id>[A-Za-z0-9-]+)', ['methods' => 'POST', 'permission_callback' => 'bk3d_agent_ok', 'callback' => function ($r) {
 		$jobs = bk3d_jobs(); $id = (string) $r['id'];
@@ -325,3 +342,10 @@ function bk3d_receive(WP_REST_Request $r) {
 
 	return ['received' => true, 'id' => (int) $id];
 }
+
+// Mobil: vis «3D-filer» (med «Send til printer») uten å måtte trykke på pilen i lista
+add_action('admin_head', function () {
+	$s = function_exists('get_current_screen') ? get_current_screen() : null;
+	if (!$s || $s->post_type !== 'bk3d_order') return;
+	echo '<style>@media screen and (max-width:782px){.post-type-bk3d_order .wp-list-table tr:not(.inline-edit-row):not(.no-items) td.column-bk3d_files{display:block!important;padding:4px 10px 10px 35%!important}.post-type-bk3d_order td.column-bk3d_files .button{margin:3px 0}}</style>';
+});

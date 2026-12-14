@@ -103,6 +103,7 @@
   }
 .tracePrev{display:block;max-width:100%;max-height:260px;margin:8px 0 4px;border:1px solid #d0d7de;border-radius:8px;background:#fff}
 .traceMsg{margin:0;font-size:.85rem;color:#57606a}
+.actions [hidden]{display:none!important}
 .traceTools{margin:2px 0 6px;font-size:.85rem}.traceTools [hidden]{display:none!important}
 .traceSens{display:flex;align-items:center;gap:8px;margin:0 0 6px}.traceSens input{flex:1;min-width:0}
 .traceBtns{display:flex;flex-wrap:wrap;gap:6px}.traceBtns button{font:inherit;padding:6px 10px;border:1px solid #d0d7de;border-radius:8px;background:#fff;cursor:pointer}
@@ -219,6 +220,7 @@
     <div class="price" id="price" hidden></div>
     <div class="actions">
       <button class="btn primary" id="orderBtn" type="button">Send bestilling</button>
+      <button class="btn primary" id="printBtn" type="button" hidden>🖨️ Send til printeren (verksted)</button>
       <button class="btn ghost" id="mfBtn" type="button">Last ned 3MF (Bambu Studio)</button>
       <button class="btn ghost" id="stlBtn" type="button">Last ned STL</button>
       <button class="btn ghost" id="shareBtn" type="button">Kopier lenke til designet</button>
@@ -3264,6 +3266,32 @@ document.getElementById('mfBtn').onclick = () => {
   a.download = fileName().replace(/\.stl$/i, '.3mf');
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+// Bare for administrator: send 3MF rett til print-agenten på verkstedets PC (uten bestilling)
+let PRINT_NONCE = '';
+(async () => {
+  if (IN_PREVIEW || !window.fetch) return;
+  try {
+    const n = (await (await fetch('/wordpress/wp-admin/admin-ajax.php?action=rest-nonce', { credentials: 'same-origin' })).text()).trim();
+    if (!/^[0-9a-f]{6,}$/i.test(n)) return;
+    const r = await fetch('/wp-json/bakkland3d/v1/agent/can', { credentials: 'same-origin', headers: { 'X-WP-Nonce': n } });
+    if (!r.ok) return;
+    PRINT_NONCE = n; document.getElementById('printBtn').hidden = false;
+  } catch (e) { /* ikke innlogget som administrator */ }
+})();
+document.getElementById('printBtn').onclick = async () => {
+  const b = document.getElementById('printBtn'), old = b.textContent;
+  b.disabled = true; b.textContent = 'Sender …';
+  try {
+    const r = await fetch('/wp-json/bakkland3d/v1/agent/send', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': PRINT_NONCE },
+      body: JSON.stringify({ name: shapeName(state.shape), file: fileName().replace(/\.stl$/i, '.3mf'), mf3: await b64(threeMF()) }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || 'HTTP ' + r.status);
+    alertBox('Sendt til PC-en på verkstedet. Om et halvt minutt ligger den ferdig slicet på printerens SD-kort. Følg med under Bakkland → Print-agent (PC).');
+  } catch (e) { alertBox('Kunne ikke sende: ' + e.message); }
+  b.disabled = false; b.textContent = old;
 };
 document.getElementById('stlBtn').onclick = () => {
   if (IN_PREVIEW) { alertBox('STL-nedlasting virker når siden ligger på nettsiden din, ikke i denne forhåndsvisningen.'); return; }
