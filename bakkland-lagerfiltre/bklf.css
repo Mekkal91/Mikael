@@ -1,0 +1,28 @@
+/* Bakkland lagerfiltre: søkefelt og nedtrekk som hvite, avrundede kort. */
+#bkl-app .bkl-tools.bklf-on { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+#bkl-app .bkl-tools.bklf-on .bkl-chips { display: none !important; }
+#bkl-app .bkl-tools.bklf-on .bkl-sbar { position: relative; width: 100%; max-width: none; margin: 0; }
+#bkl-app .bkl-tools.bklf-on .bkl-sbar::before {
+  content: ""; position: absolute; left: 18px; top: 50%; width: 22px; height: 22px; transform: translateY(-50%); pointer-events: none;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23697580' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E");
+}
+#bkl-app .bkl-tools.bklf-on .bkl-search {
+  width: 100%; max-width: none; box-sizing: border-box; height: 58px; margin: 0; padding: 0 18px 0 54px;
+  font-size: 17px; color: #1d2733; background: #f3f4f6; border: 1.5px solid #d5d9de; border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}
+#bkl-app .bkl-tools.bklf-on .bkl-search::placeholder { color: #6b7681; opacity: 1; }
+#bkl-app .bkl-tools.bklf-on .bkl-search:focus { border-color: #0b2f5b; box-shadow: 0 0 0 3px rgba(11, 47, 91, .15); outline: none; }
+#bkl-app .bklf-box { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+#bkl-app .bklf-sel { display: block; margin: 0; }
+#bkl-app .bklf-sel select {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: none; box-sizing: border-box;
+  height: 58px; min-height: 58px; margin: 0; padding: 0 52px 0 20px; line-height: 1.2;
+  font-size: 19px; font-weight: 700; color: #16202b; cursor: pointer;
+  background: #fff no-repeat right 18px center / 18px 18px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316202b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9.5l5-5 5 5M7 14.5l5 5 5-5'/%3E%3C/svg%3E");
+  border: 1.5px solid #d5d9de; border-radius: 16px; box-shadow: none;
+}
+#bkl-app .bklf-sel select:hover { border-color: #b8bec6; }
+#bkl-app .bklf-sel select:focus { border-color: #0b2f5b; box-shadow: 0 0 0 3px rgba(11, 47, 91, .15); outline: none; }
+#bkl-app .bklf-empty { margin: 16px 4px; color: #6b7681; font-size: 15px; }
+#bkl-app .bkl-list [hidden] { display: none !important; }
