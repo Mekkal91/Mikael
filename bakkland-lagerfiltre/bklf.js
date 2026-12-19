@@ -120,9 +120,9 @@
       if (tools && chips) {
         tools.classList.add('bklf-on');
         var box = tools.querySelector('.bklf-box');
-        if (!box || force || box.dataset.cat !== curCat()) {
+        if (!box || force || box.dataset.bklfCat !== curCat()) {
           if (!box) { box = document.createElement('div'); box.className = 'bklf-box'; tools.appendChild(box); }
-          box.dataset.cat = curCat();
+          box.dataset.bklfCat = curCat();
           box.innerHTML = selects();
         }
       }
