@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Bakkland lagerfiltre
- * Description: Søkefelt og nedtrekksfiltre (kategori, folietype, grunnfarge) på siden Bakkland → Lager.
- * Version: 1.0.1
+ * Description: Søkefelt og nedtrekksfiltre (kategori, folietype, grunnfarge), fullskjermfarge og fargekatalog på siden Bakkland → Lager.
+ * Version: 1.1.1
  * Author: Bakkland Multiservice
  * Requires at least: 6.0
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'BKLF_VER', '1.0.1' );
+define( 'BKLF_VER', '1.1.1' );
 
 add_action( 'admin_enqueue_scripts', function ( $hook ) {
 	if ( 'bakkland_order_page_bk-lager' !== $hook ) {
