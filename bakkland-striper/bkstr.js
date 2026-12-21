@@ -1,11 +1,14 @@
 /* Bakkland dekorstriper: knapp «Striper» i designverktøyet. Lager stripen som SVG (mål i mm)
    og legger den inn gjennom designverktøyets egen filopplasting (#dc-file), så farger,
-   flytting, speilvending og bestilling virker som for andre motiver. */
+   flytting, speilvending og bestilling virker som for andre motiver.
+   Forhåndsvisningen viser stripen i riktig størrelse på kundens eget bakgrunnsbilde
+   (bilen), eller på en tegnet bil når det ikke er lagt inn noe bilde. */
 (function () {
   'use strict';
   var S = window.BKStripes;
   if (!S || window.BKSTR_UI) return;
   window.BKSTR_UI = true;
+  var NS = 'http://www.w3.org/2000/svg';
   var COLORS = [
     ['070G Black', '#0d0e11'], ['010G White', '#e6e9ee'], ['031G Red', '#b0000d'], ['030G Dark red', '#900e16'],
     ['047G Orange red', '#d33100'], ['036G Light orange', '#ea6700'], ['021G Yellow', '#fec500'], ['020G Golden yellow', '#fbaa00'],
@@ -13,18 +16,39 @@
     ['613G Forest green', '#005236'], ['073G Dark grey', '#4b4c4c'], ['090G Silver grey', '#9da3a9'], ['091G Gold', '#b99a55']
   ];
   var st = { id: S[0].id, c1: '#0d0e11', c2: '#b0000d', len: 150, thick: 1, flip: false };
+  var pos = null; // stripens øvre venstre hjørne i forhåndsvisningen (cm), null = standardplass
   function q(s, r) { return (r || document).querySelector(s); }
   function opts(o) { return { c1: o.c1, c2: o.c2, len: o.len * 10, thick: o.thick, flip: o.flip }; }
   function shape(id) { for (var i = 0; i < S.length; i++) if (S[i].id === id) return S[i]; return S[0]; }
   function sizeOf(svg) { var m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg); return m ? { w: +m[1] / 10, h: +m[2] / 10 } : null; }
-  // Mål slik designverktøyet ser dem (det beskjærer til selve figuren)
+  // Mål slik designverktøyet ser dem (det legger litt luft rundt figuren)
   function realSize(svg) {
     try { var p = window.BakklandVectorColors && window.BakklandVectorColors.parse(svg); if (p && p.w > 0) return { w: p.w / 10, h: p.h / 10 }; } catch (e) {}
     return sizeOf(svg);
   }
   function cm(n) { return (Math.round(n * 10) / 10).toLocaleString('nb-NO') + ' cm'; }
+  function inner(svg) { return svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, ''); }
 
-  var dlg = null;
+  /* Kundens bakgrunnsbilde i designverktøyet: <image data-backdrop> i #dc-canvas, mål i cm */
+  function backdrop() {
+    var img = q('#dc-canvas [data-backdrop]');
+    if (!img) return null;
+    var href = img.getAttribute('href') || img.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    var b = { href: href, x: +img.getAttribute('x'), y: +img.getAttribute('y'), w: +img.getAttribute('width'), h: +img.getAttribute('height') };
+    return href && b.w > 0 && b.h > 0 ? b : null;
+  }
+
+  /* Tegnet bil sett fra siden, 450 × 150 cm (front til venstre) */
+  var CAR = { w: 450, h: 150, stripeY: 96 };
+  var CAR_SVG =
+    '<path d="M5 118Q5 92 30 88L95 80Q130 50 175 40L300 38Q340 40 370 62L425 70Q445 74 445 95L445 118Q445 126 437 126L395 126A38 38 0 0 0 319 126L131 126A38 38 0 0 0 55 126L13 126Q5 126 5 118Z" fill="#dfe4e8" stroke="#7c8a95" stroke-width="1.5"/>' +
+    '<path d="M138 78Q158 52 186 48L252 46L252 77Z" fill="#3a4651"/><path d="M262 46L302 45Q332 48 354 70L262 76Z" fill="#3a4651"/>' +
+    '<path d="M257 46V124" stroke="#9aa6af" stroke-width="1.2"/><path d="M134 80V124" stroke="#9aa6af" stroke-width="1.2"/><path d="M360 72V124" stroke="#9aa6af" stroke-width="1.2"/>' +
+    '<circle cx="93" cy="126" r="30" fill="#22272b"/><circle cx="93" cy="126" r="15" fill="#a9b2b9"/>' +
+    '<circle cx="357" cy="126" r="30" fill="#22272b"/><circle cx="357" cy="126" r="15" fill="#a9b2b9"/>' +
+    '<path d="M0 156H450" stroke="#c3ccd3" stroke-width="2"/>';
+
+  var dlg = null, prev = null, layer = null, drag = null;
   function build() {
     dlg = document.createElement('dialog');
     dlg.className = 'bkstr';
@@ -35,19 +59,23 @@
       }).join('') + '</div>';
     };
     dlg.innerHTML = '<div class="bkstr-head"><h3>Dekorstriper</h3><button type="button" class="bkstr-x" aria-label="Lukk">×</button></div>' +
-      '<div class="bkstr-body"><div class="bkstr-grid" role="radiogroup" aria-label="Velg stripe"></div>' +
-      '<div class="bkstr-side"><div class="bkstr-prev" aria-hidden="true"></div><p class="bkstr-size" role="status"></p>' +
+      '<div class="bkstr-body">' +
+      '<div class="bkstr-stage"><svg class="bkstr-prev" xmlns="' + NS + '" role="img" aria-label="Forhåndsvisning på bilen"></svg>' +
+      '<p class="bkstr-note" role="status"></p></div>' +
+      '<div class="bkstr-pick"><p class="bkstr-lbl">1. Velg stripe</p><div class="bkstr-grid" role="radiogroup" aria-label="Velg stripe"></div></div>' +
+      '<div class="bkstr-side"><p class="bkstr-lbl">2. Tilpass</p>' +
       '<label>Lengde <output data-o="len"></output><input type="range" min="20" max="300" step="5" data-f="len"></label>' +
       '<label>Kraftighet <output data-o="thick"></output><input type="range" min="0.4" max="2" step="0.05" data-f="thick"></label>' +
       '<label class="bkstr-chk"><input type="checkbox" data-f="flip"> Speilvend (pek andre veien)</label>' +
       '<p class="bkstr-lbl">Farge 1</p>' + sw('c1') + '<p class="bkstr-lbl">Farge 2 <small>(velg samme farge for én farge)</small></p>' + sw('c2') +
-      '</div></div><div class="bkstr-foot"><button type="button" class="bkstr-cancel">Avbryt</button><button type="button" class="bkstr-add">Legg til i designet</button></div>';
+      '</div></div><div class="bkstr-foot"><p class="bkstr-size"></p><button type="button" class="bkstr-cancel">Avbryt</button><button type="button" class="bkstr-add">Legg til i designet</button></div>';
     document.body.appendChild(dlg);
+    prev = q('.bkstr-prev', dlg);
     var grid = q('.bkstr-grid', dlg);
     S.forEach(function (s) {
       var b = document.createElement('button');
-      b.type = 'button'; b.dataset.id = s.id; b.setAttribute('role', 'radio');
-      b.innerHTML = '<span class="bkstr-th"></span><span>' + s.name + '</span>';
+      b.type = 'button'; b.dataset.id = s.id; b.setAttribute('role', 'radio'); b.title = s.name;
+      b.innerHTML = '<span class="bkstr-th"></span><span class="bkstr-nm">' + s.name + '</span>';
       grid.appendChild(b);
     });
     grid.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { st.id = b.dataset.id; render(); } });
@@ -63,48 +91,100 @@
       st[f] = f === 'flip' ? e.target.checked : Number(e.target.value);
       render();
     });
+    // Dra stripen rundt på bilen i forhåndsvisningen
+    function pt(e) { var p = prev.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(prev.getScreenCTM().inverse()); }
+    prev.addEventListener('pointerdown', function (e) {
+      if (!layer || !e.target.closest('.bkstr-stripe')) return;
+      var p = pt(e), cur = layer.dataset;
+      drag = { dx: p.x - +cur.x, dy: p.y - +cur.y };
+      prev.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    prev.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var p = pt(e);
+      pos = { x: p.x - drag.dx, y: p.y - drag.dy };
+      place();
+    });
+    function end() { drag = null; }
+    prev.addEventListener('pointerup', end); prev.addEventListener('pointercancel', end);
   }
+
+  // Plasser stripen i forhåndsvisningen (mål i cm)
+  var view = null;
+  function place() {
+    if (!layer || !view) return;
+    var x = pos ? pos.x : view.x + (view.w - view.sw) / 2, y = pos ? pos.y : view.defY - view.sh / 2;
+    layer.dataset.x = x; layer.dataset.y = y;
+    layer.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(0.1)');
+  }
+
   function render(thumbs) {
     var o = opts(st);
     [].forEach.call(dlg.querySelectorAll('.bkstr-grid button'), function (b) {
       b.setAttribute('aria-checked', String(b.dataset.id === st.id));
-      if (thumbs || !b.dataset.done) { q('.bkstr-th', b).innerHTML = shape(b.dataset.id).make({ c1: st.c1, c2: st.c2, len: 1000, thick: 1, flip: false }); b.dataset.done = 1; }
+      // Kortere og kraftigere variant i kortet, så formen synes tydelig
+      if (thumbs || !b.dataset.done) { q('.bkstr-th', b).innerHTML = shape(b.dataset.id).make({ c1: st.c1, c2: st.c2, len: 560, thick: 1.15, flip: false }); b.dataset.done = 1; }
     });
     [].forEach.call(dlg.querySelectorAll('.bkstr-colors button'), function (b) { b.setAttribute('aria-checked', String(st[b.parentNode.dataset.key] === b.dataset.hex)); });
     q('[data-f=len]', dlg).value = st.len; q('[data-f=thick]', dlg).value = st.thick; q('[data-f=flip]', dlg).checked = st.flip;
     q('[data-o=len]', dlg).textContent = st.len + ' cm';
     q('[data-o=thick]', dlg).textContent = Math.round(st.thick * 100) + ' %';
-    var svg = shape(st.id).make(o), sz = sizeOf(svg);
-    q('.bkstr-prev', dlg).innerHTML = svg;
+    var svg = shape(st.id).make(o), sz = sizeOf(svg), bd = backdrop();
+
+    // Forhåndsvisning: kundens bilde eller den tegnede bilen, med stripen i riktig målestokk
+    var bg, note;
+    if (bd) {
+      var pad = Math.max(bd.w, sz.w) * 0.02;
+      view = { x: bd.x - pad, y: bd.y - pad, w: bd.w + 2 * pad, h: bd.h + 2 * pad, defY: bd.y + bd.h * 0.62 };
+      bg = '<image href="' + bd.href.replace(/"/g, '&quot;') + '" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" preserveAspectRatio="none"/>';
+      note = 'Vist på bildet ditt i riktig størrelse. Dra stripen dit du vil ha den, så havner den der i designet.';
+    } else {
+      var extra = Math.max(0, sz.w - CAR.w) / 2 + 15;
+      view = { x: -extra, y: -10, w: CAR.w + 2 * extra, h: CAR.h + 20, defY: CAR.stripeY };
+      bg = CAR_SVG;
+      note = 'Vist på en bil på 4,5 m. Last opp bilde av din egen bil under «Bakgrunnsbilde» for å se stripen på den.';
+    }
+    view.sw = sz.w; view.sh = sz.h;
+    if (pos && (pos.x > view.x + view.w || pos.y > view.y + view.h || pos.x + sz.w < view.x || pos.y + sz.h < view.y)) pos = null;
+    prev.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
+    prev.innerHTML = bg + '<g class="bkstr-stripe">' + inner(svg) + '</g>';
+    layer = q('.bkstr-stripe', prev);
+    layer.style.cursor = 'move';
+    place();
+    q('.bkstr-note', dlg).textContent = note;
     q('.bkstr-size', dlg).textContent = sz ? 'Ferdig mål: ' + cm(sz.w) + ' × ' + cm(sz.h) + (sz.w > 300 || sz.h > 300 ? ' – for stort, gjør stripen kortere' : '') : '';
     q('.bkstr-add', dlg).disabled = !!(sz && (sz.w > 300 || sz.h > 300));
   }
   function setNum(inp, v) {
     var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    set.call(inp, String(v));
+    set.call(inp, String(Math.round(v * 10) / 10));
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function add() {
-    var s = shape(st.id), svg = s.make(opts(st)), sz = realSize(svg), inp = document.getElementById('dc-file');
+    var s = shape(st.id), svg = s.make(opts(st)), sz = sizeOf(svg), real = realSize(svg), inp = document.getElementById('dc-file');
     if (!inp) { alert('Fant ikke designverktøyet. Last siden på nytt og prøv igjen.'); return; }
+    var bd = backdrop(), at = bd && layer ? { x: +layer.dataset.x, y: +layer.dataset.y } : null;
     var file = new File([svg], s.name + '.svg', { type: 'image/svg+xml' }), dt = new DataTransfer();
     dt.items.add(file); inp.files = dt.files;
     dlg.close();
     var status = document.getElementById('dc-status');
     if (status) status.textContent = '';
     inp.dispatchEvent(new Event('change', { bubbles: true }));
-    // Når verktøyet melder «Elementet er lagt til»: sett riktig bredde (nye elementer starter på 6 cm).
+    // Når verktøyet melder «Elementet er lagt til»: sett riktig bredde (nye elementer starter på 6 cm)
+    // og flytt stripen dit kunden la den på bilen i forhåndsvisningen.
     var tries = 0;
     (function wait() {
       var t = status ? status.textContent : '', w = document.getElementById('dc-width'), lock = document.getElementById('dc-proportions');
       if (!/lagt til/i.test(t) || !w) { if (tries++ < 80 && (!t || /Leser|kontroll/i.test(t))) setTimeout(wait, 150); return; }
       if (lock && !lock.checked) { lock.checked = true; lock.dispatchEvent(new Event('change', { bubbles: true })); }
-      setNum(w, Math.round(sz.w * 10) / 10);
+      setNum(w, real.w);
+      var x = document.getElementById('dc-x'), y = document.getElementById('dc-y');
+      if (at && x && y) { setNum(x, at.x - (real.w - sz.w) / 2); setNum(y, at.y - (real.h - sz.h) / 2); }
       if (status) status.textContent = s.name + ' er lagt til, ' + cm(sz.w) + ' lang. Flytt den på plass, eller dra i hjørnene for å endre størrelsen.';
     })();
   }
-  function open() { if (!dlg) build(); render(true); dlg.showModal(); }
+  function open() { if (!dlg) build(); pos = null; render(true); dlg.showModal(); }
   window.BakklandStripes = { open: open };
 
   // Knappene: «Legg til»-panelet på PC (.dc-pro-add) og «Legg til»-menyen på telefon (#dc-add-menu .dc-tools)
