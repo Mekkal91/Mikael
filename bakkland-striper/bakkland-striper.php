@@ -1,14 +1,14 @@
 <?php
 /**
  * Plugin Name: Bakkland dekorstriper
- * Description: Knappen «Striper» i designverktøyet: rallystriper, flammer, fartsstriper, lyn og mer, i valgfri lengde og Oracal-farger. Stripen legges inn som et vanlig vektorelement.
- * Version: 1.6.1
+ * Description: Dekorstriper i designverktøyets motivbibliotek (kategori «Dekorstriper»): rallystriper, flammer, fartsstriper, lyn og mer. Også valget «Vis designet bare på objektet» under Bakgrunnsbilde.
+ * Version: 1.7.0
  * Author: Bakkland Multiservice
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) exit;
 
-define('BKSTR_VER', '1.6.1');
+define('BKSTR_VER', '1.7.0');
 
 /** Synlig for alle kunder når innstillingen er på. Til da bare for administratorer. */
 function bkstr_can_see() { return (bool) get_option('bkstr_public', false) || current_user_can('manage_options'); }
