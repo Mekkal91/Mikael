@@ -189,7 +189,7 @@
     ed.done = done || null; ed.href = bd.href; ed.seed = seedOf(); ed.tol = obj.tol; ed.undo = []; ed.zoom = 1; ed.mode = obj.seed ? null : 'pick';
     ed.ph = null; edRender();
     ed.dlg.showModal();
-    photo(bd.href).then(function (ph) { ed.ph = ph; loadEdits(ph); edRender(); });
+    photo(bd.href).then(function (ph) { ed.ph = ph; ed.orig = loadEdits(ph).e.slice(); edRender(); });
   }
   function buildEditor() {
     var d = ed.dlg = document.createElement('dialog');
@@ -212,9 +212,9 @@
         ed.zoom = ed.zoom >= 3 ? 1 : ed.zoom + 1; edRender(); st0.scrollLeft = cx * ed.zoom - st0.clientWidth / 2; st0.scrollTop = cy * ed.zoom - st0.clientHeight / 2; return; }
       if (a === 'undo' && ed.undo.length) { var u = ed.undo.pop(); edits.e = u.e; ed.seed = u.seed; ed.tol = u.tol; edits.ver++; }
       if (a === 'reset' && edits) { pushUndo(); edits.e = new Uint8Array(edits.e.length); ed.seed = { fx: 0.5, fy: 0.56 }; ed.tol = 30; edits.ver++; }
-      if (a === 'cancel') { if (ed.undo.length) { var first = ed.undo[0]; edits.e = first.e; edits.ver++; } d.close(); return; }
+      if (a === 'cancel') { d.close(); return; }
       if (a === 'ok') {
-        obj.seed = ed.seed; obj.tol = ed.tol; obj.on = true; saveObj(); saveEdits(); d.close();
+        obj.seed = ed.seed; obj.tol = ed.tol; obj.on = true; saveObj(); saveEdits(); ed.saved = true; d.close();
         cover = null; paintCover(); if (ed.done) ed.done(); return;
       }
       edRender();
@@ -266,7 +266,8 @@
       if (painting) { painting = false; edRender(); }
     }
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    d.addEventListener('cancel', function () { if (ed.undo.length) { edits.e = ed.undo[0].e; edits.ver++; } });
+    // Avbryt (knapp eller Esc): tilbake til slik det var da vinduet ble åpnet
+    d.addEventListener('close', function () { if (!ed.saved && ed.orig && edits) { edits.e = ed.orig; edits.ver++; } ed.saved = false; });
   }
   // Bildet så stort som plassen tillater (også større enn arbeidsstørrelsen), uten å endre formen
   function fitCanvas() {
@@ -274,8 +275,9 @@
     if (!cv.width) return;
     var maxW = st.clientWidth - 16, maxH = window.innerHeight * (window.innerWidth < 700 ? 0.5 : 0.62);
     var k = Math.min(maxW / cv.width, maxH / cv.height) * ed.zoom;
-    st.style.height = ed.zoom > 1 ? Math.ceil(Math.min(maxH, cv.height * k / ed.zoom) * 1.6 + 16) + 'px' : '';
-    st.style.flex = ed.zoom > 1 ? 'none' : '';
+    // Når man zoomer, beholder bildeflaten høyden den hadde, så knappene ikke flytter seg
+    if (ed.zoom === 1) { st.style.height = ''; st.style.flex = ''; ed.stageH = st.clientHeight; }
+    else { st.style.height = (ed.stageH || Math.ceil(Math.min(maxH, cv.height * k / ed.zoom) + 16)) + 'px'; st.style.flex = 'none'; }
     cv.style.width = Math.floor(cv.width * k) + 'px'; cv.style.height = Math.floor(cv.height * k) + 'px';
   }
   window.addEventListener('resize', function () { if (ed.dlg && ed.dlg.open) fitCanvas(); });
