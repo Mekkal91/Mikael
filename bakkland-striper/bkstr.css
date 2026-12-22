@@ -54,8 +54,9 @@
 .bkstr-tol{display:flex;align-items:center;gap:8px}
 .bkstr-tol input{width:120px}
 .bkstr-prev.bkstr-picking{cursor:crosshair;outline:3px solid #173d73;outline-offset:-3px}
-#designComposer .bkobj{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;flex-basis:100%}
-#designComposer .bkobj-chk{font-weight:650}
+#designComposer .bkobj{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;flex-basis:100%;grid-column:1/-1;width:100%}
+#designComposer .bkobj .bkobj-chk{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;width:100%;text-align:left;font-weight:650}
+#designComposer .bkobj .bkobj-chk input{width:auto;min-height:0;margin:0;flex:none}
 #designComposer .bkobj-more{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 #designComposer .bkobj-more[hidden]{display:none}
 #designComposer .bkobj [data-bkobj=pick][aria-pressed=true]{background:#173d73;border-color:#173d73;color:#fff}
