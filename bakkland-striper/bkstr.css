@@ -63,3 +63,5 @@
 #designComposer .bkobj-status{flex-basis:100%;font-size:12px;color:#56707f}
 #designComposer .bkobj-status:empty{display:none}
 #dc-canvas.bkobj-picking{cursor:crosshair!important;outline:3px solid #173d73;outline-offset:-3px}
+#designComposer .bkobj-banner{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);padding:10px 10px 10px 16px;border-radius:12px;background:#173d73;color:#fff;font:600 15px system-ui;box-shadow:0 8px 24px #0b223366}
+#designComposer .bkobj-banner button{min-height:36px;padding:0 14px;border:0;border-radius:8px;background:#fff;color:#173d73;font:650 14px system-ui;cursor:pointer}

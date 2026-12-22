@@ -345,6 +345,16 @@
       if (!e.target.closest('[data-bkobj=pick]')) return;
       obj.pick = !obj.pick; syncBar();
       objStatus(obj.pick ? 'Trykk på bilen (eller objektet) i bildet.' : '');
+      if (obj.pick) {
+        // På mobil ligger Innstillinger over lerretet: lukk panelet så bildet kan trykkes på
+        var sm = q('#dc-settings-menu'), cv = q('#dc-canvas');
+        if (sm && cv && !sm.hidden) {
+          var a = sm.getBoundingClientRect(), c = cv.getBoundingClientRect();
+          var cover = Math.max(0, Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top)) * Math.max(0, Math.min(a.right, c.right) - Math.max(a.left, c.left));
+          if (cover > c.width * c.height * 0.25) { var cl = q('.dc-close-menu', sm); if (cl) cl.click(); else sm.hidden = true; }
+        }
+      }
+      pickBanner();
     });
     syncBar();
   }
@@ -360,11 +370,27 @@
     var c = pnt.matrixTransform(cv.getScreenCTM().inverse());
     var x = +img.getAttribute('x'), y = +img.getAttribute('y'), w = +img.getAttribute('width'), h = +img.getAttribute('height');
     if (c.x < x || c.y < y || c.x > x + w || c.y > y + h) return;
-    obj.seed = { fx: (c.x - x) / w, fy: (c.y - y) / h }; obj.pick = false; obj.on = true; saveObj(); syncBar(); paintCover();
+    obj.seed = { fx: (c.x - x) / w, fy: (c.y - y) / h }; obj.pick = false; obj.on = true; saveObj(); syncBar(); pickBanner(); paintCover(); toast('Objektet er valgt. Designet vises nå bare på det.');
   }, true);
   ['pointerup', 'click'].forEach(function (t) {
     document.addEventListener(t, function (e) { if (q('#dc-canvas.bkobj-picking') && q('#dc-canvas').contains(e.target)) { e.stopPropagation(); } }, true);
   });
+  // Melding over lerretet mens man velger objekt, med «Avbryt»
+  function pickBanner() {
+    var b = q('.bkobj-banner');
+    if (!obj.pick) { if (b) b.remove(); return; }
+    if (b) return;
+    var host = q('#designComposer'); if (!host) return;
+    b = document.createElement('div'); b.className = 'bkobj-banner'; b.setAttribute('role', 'status');
+    b.innerHTML = '<span>Trykk på bilen (eller objektet) i bildet</span><button type="button">Avbryt</button>';
+    q('button', b).addEventListener('click', function () { obj.pick = false; syncBar(); objStatus(''); pickBanner(); });
+    host.appendChild(b);
+  }
+  function toast(t) {
+    var host = q('#designComposer'); if (!host) return;
+    var b = document.createElement('div'); b.className = 'bkobj-banner'; b.setAttribute('role', 'status'); b.textContent = t;
+    host.appendChild(b); setTimeout(function () { b.remove(); }, 2800);
+  }
   function placeCover() {
     var cv = q('#dc-canvas'); if (!cv) return;
     var old = q('[data-bkobj-cover]', cv);
