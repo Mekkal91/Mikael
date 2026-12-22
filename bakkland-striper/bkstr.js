@@ -18,11 +18,11 @@
   var st = { id: S[0].id, c1: '#0d0e11', c2: '#b0000d', len: 150, thick: 1, flip: false };
   var pos = null; // stripens øvre venstre hjørne i forhåndsvisningen (cm), null = standardplass
   // Vis bare på bilen: finner lakken rundt et punkt på bildet (cm) og skjuler resten av stripen
-  var clip = { on: true, pick: false };
+  var clip = { on: true };
   // Felles for forhåndsvisningen og lerretet: punktet på objektet (andel av bildet) og følsomheten
   var OBJ_KEY = 'bkstr-objekt';
   var obj = (function () { try { return JSON.parse(localStorage.getItem(OBJ_KEY)) || {}; } catch (e) { return {}; } })();
-  obj = { on: !!obj.on, seed: obj.seed || null, tol: obj.tol || 30, pick: false };
+  obj = { on: !!obj.on, seed: obj.seed || null, tol: obj.tol || 30 };
   function saveObj() { try { localStorage.setItem(OBJ_KEY, JSON.stringify({ on: obj.on, seed: obj.seed, tol: obj.tol })); } catch (e) {} }
   function seedOf() { return obj.seed || { fx: 0.5, fy: 0.56 }; }
   function q(s, r) { return (r || document).querySelector(s); }
@@ -58,74 +58,251 @@
     '<circle cx="357" cy="126" r="30" fill="#22272b"/><circle cx="357" cy="126" r="15" fill="#a9b2b9"/>' +
     '<path d="M0 156H450" stroke="#c3ccd3" stroke-width="2"/>';
 
-  /* Finner bilen i bakgrunnsbildet: fyller utover fra et punkt på lakken så lenge fargen ligner,
+  /* Finner objektet (bilen) i bakgrunnsbildet: fyller utover fra et punkt så lenge fargen ligner,
      tetter små hull (refleksjoner, håndtak) og tar med alt som er helt omsluttet (vinduer, logoer).
-     Svaret er et svart/hvitt maskebilde i samme størrelse som bildet. */
-  var maskCache = {};
+     Kunden kan rette på resultatet med pensel («Tegn til» / «Visk ut»), som i tracingen i 3D-verktøyet.
+     Endringene ligger i egne lag og beholdes når punktet eller følsomheten endres. */
+  var detCache = {};
   function loadImg(href) {
     return new Promise(function (ok, bad) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = bad; i.src = href; });
   }
-  function findCar(href, fx, fy, tol) {
-    var key = href.length + ':' + href.slice(-40) + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol;
-    if (maskCache[key]) return maskCache[key];
-    return (maskCache[key] = loadImg(href).then(function (img) {
+  function photo(href) { // bildet i arbeidsstørrelse (maks 480 px bredt), med et fingeravtrykk som kjenner det igjen
+    var key = 'p' + href.length + href.slice(-60);
+    if (detCache[key]) return detCache[key];
+    return (detCache[key] = loadImg(href).then(function (img) {
       var W = Math.min(480, img.naturalWidth || 480), H = Math.max(8, Math.round(W * (img.naturalHeight || 200) / (img.naturalWidth || 480)));
       var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       var g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, W, H);
+      var rgb = g.getImageData(0, 0, W, H).data;
       g.filter = 'blur(1px)'; g.drawImage(img, 0, 0, W, H); g.filter = 'none';
-      var px = g.getImageData(0, 0, W, H).data, N = W * H, m = new Uint8Array(N);
-      var sx = Math.min(W - 3, Math.max(2, Math.round(fx * W))), sy = Math.min(H - 3, Math.max(2, Math.round(fy * H)));
-      var r = 0, gg = 0, b = 0, n = 0;
-      for (var yy = sy - 2; yy <= sy + 2; yy++) for (var xx = sx - 2; xx <= sx + 2; xx++) { var k = (yy * W + xx) * 4; r += px[k]; gg += px[k + 1]; b += px[k + 2]; n++; }
-      r /= n; gg /= n; b /= n;
-      var far = tol * tol * 4.4, near = tol * tol * 0.25;
-      function d2(i, R, G, B) { var k = i * 4, a = px[k] - R, c = px[k + 1] - G, e = px[k + 2] - B; return a * a + c * c + e * e; }
-      var qu = new Int32Array(N), h = 0, t = 0, s0 = sy * W + sx;
-      m[s0] = 1; qu[t++] = s0;
-      while (h < t) {
-        var i = qu[h++], x = i % W, k4 = i * 4, R = px[k4], G = px[k4 + 1], B = px[k4 + 2];
-        var nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W];
-        for (var j = 0; j < 4; j++) {
-          var o = nb[j];
-          if (o < 0 || o >= N || m[o]) continue;
-          if (d2(o, R, G, B) < near && d2(o, r, gg, b) < far) { m[o] = 1; qu[t++] = o; }
-        }
+      var px = g.getImageData(0, 0, W, H).data, sum = 0;
+      for (var k = 0; k < rgb.length; k += 97) sum = (sum * 31 + rgb[k]) % 1000000007;
+      return { W: W, H: H, rgb: rgb, px: px, sig: W + 'x' + H + ':' + sum };
+    }));
+  }
+  function autoMask(ph, fx, fy, tol) {
+    var key = ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol;
+    if (detCache[key]) return detCache[key];
+    var W = ph.W, H = ph.H, px = ph.px, N = W * H, m = new Uint8Array(N);
+    var sx = Math.min(W - 3, Math.max(2, Math.round(fx * W))), sy = Math.min(H - 3, Math.max(2, Math.round(fy * H)));
+    var r = 0, gg = 0, b = 0, n = 0;
+    for (var yy = sy - 2; yy <= sy + 2; yy++) for (var xx = sx - 2; xx <= sx + 2; xx++) { var k = (yy * W + xx) * 4; r += px[k]; gg += px[k + 1]; b += px[k + 2]; n++; }
+    r /= n; gg /= n; b /= n;
+    var far = tol * tol * 4.4, near = tol * tol * 0.25;
+    function d2(i, R, G, B) { var k = i * 4, a = px[k] - R, c = px[k + 1] - G, e = px[k + 2] - B; return a * a + c * c + e * e; }
+    var qu = new Int32Array(N), h = 0, t = 0, s0 = sy * W + sx;
+    m[s0] = 1; qu[t++] = s0;
+    while (h < t) {
+      var i = qu[h++], x = i % W, k4 = i * 4, R = px[k4], G = px[k4 + 1], B = px[k4 + 2];
+      var nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W];
+      for (var j = 0; j < 4; j++) {
+        var o = nb[j];
+        if (o < 0 || o >= N || m[o]) continue;
+        if (d2(o, R, G, B) < near && d2(o, r, gg, b) < far) { m[o] = 1; qu[t++] = o; }
       }
-      var area = t / N;
-      // Tett små hull: utvid og krymp igjen (kvadratisk, radius ca. 1 % av bredden)
-      var rad = Math.max(2, Math.round(W / 90));
-      function grow(src, val) {
-        var a = new Uint8Array(N), c = new Uint8Array(N), x, y, j2;
-        for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-          var hit = !val; for (j2 = -rad; j2 <= rad; j2++) { var xx2 = x + j2; if (xx2 >= 0 && xx2 < W && src[y * W + xx2] === val) { hit = val; break; } }
-          a[y * W + x] = hit ? 1 : 0;
-        }
-        for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-          var hit2 = !val; for (j2 = -rad; j2 <= rad; j2++) { var yy2 = y + j2; if (yy2 >= 0 && yy2 < H && a[yy2 * W + x] === val) { hit2 = val; break; } }
-          c[y * W + x] = hit2 ? 1 : 0;
-        }
-        return c;
+    }
+    // Tett små hull: utvid og krymp igjen (kvadratisk, radius ca. 1 % av bredden)
+    var rad = Math.max(2, Math.round(W / 90));
+    function grow(src, val) {
+      var a = new Uint8Array(N), c = new Uint8Array(N), x, y, j2;
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        var hit = !val; for (j2 = -rad; j2 <= rad; j2++) { var xx2 = x + j2; if (xx2 >= 0 && xx2 < W && src[y * W + xx2] === val) { hit = val; break; } }
+        a[y * W + x] = hit ? 1 : 0;
       }
-      m = grow(grow(m, 1), 0);
-      // Fyll alt som ikke henger sammen med kanten av bildet (vinduer, merker, håndtak)
-      var out = new Uint8Array(N); h = 0; t = 0;
-      for (var e = 0; e < W; e++) { [e, (H - 1) * W + e].forEach(function (z) { if (!m[z] && !out[z]) { out[z] = 1; qu[t++] = z; } }); }
-      for (var f = 0; f < H; f++) { [f * W, f * W + W - 1].forEach(function (z) { if (!m[z] && !out[z]) { out[z] = 1; qu[t++] = z; } }); }
-      while (h < t) {
-        var i2 = qu[h++], x2 = i2 % W, nb2 = [x2 > 0 ? i2 - 1 : -1, x2 < W - 1 ? i2 + 1 : -1, i2 - W, i2 + W];
-        for (var j3 = 0; j3 < 4; j3++) { var o2 = nb2[j3]; if (o2 >= 0 && o2 < N && !m[o2] && !out[o2]) { out[o2] = 1; qu[t++] = o2; } }
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        var hit2 = !val; for (j2 = -rad; j2 <= rad; j2++) { var yy2 = y + j2; if (yy2 >= 0 && yy2 < H && a[yy2 * W + x] === val) { hit2 = val; break; } }
+        c[y * W + x] = hit2 ? 1 : 0;
       }
-      var id = g.createImageData(W, H), d = id.data, inside = 0, p;
-      for (p = 0; p < N; p++) { var v = out[p] ? 0 : 255; if (v) inside++; d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = v; d[p * 4 + 3] = 255; }
-      var share = inside / N;
-      if (area < 0.02 || share > 0.92) return null; // fant ikke noe som ligner en bil
+      return c;
+    }
+    m = grow(grow(m, 1), 0);
+    // Fyll alt som ikke henger sammen med kanten av bildet (vinduer, merker, håndtak)
+    var out = new Uint8Array(N); h = 0; t = 0;
+    for (var e = 0; e < W; e++) { [e, (H - 1) * W + e].forEach(function (z) { if (!m[z] && !out[z]) { out[z] = 1; qu[t++] = z; } }); }
+    for (var f = 0; f < H; f++) { [f * W, f * W + W - 1].forEach(function (z) { if (!m[z] && !out[z]) { out[z] = 1; qu[t++] = z; } }); }
+    while (h < t) {
+      var i2 = qu[h++], x2 = i2 % W, nb2 = [x2 > 0 ? i2 - 1 : -1, x2 < W - 1 ? i2 + 1 : -1, i2 - W, i2 + W];
+      for (var j3 = 0; j3 < 4; j3++) { var o2 = nb2[j3]; if (o2 >= 0 && o2 < N && !m[o2] && !out[o2]) { out[o2] = 1; qu[t++] = o2; } }
+    }
+    var res = new Uint8Array(N), inside = 0;
+    for (var p = 0; p < N; p++) if (!out[p]) { res[p] = 1; inside++; }
+    // Lekker fyllingen ut over hele bildet, er det ikke noe objekt å bruke
+    if (inside / N > 0.92) res = new Uint8Array(N);
+    return (detCache[key] = res);
+  }
+
+  /* Penselendringer: 1 = tegnet til, 2 = visket ut. Lagres per bilde (fingeravtrykk). */
+  var ED_KEY = 'bkstr-objekt-pensel', edits = null;
+  function loadEdits(ph) {
+    if (edits && edits.sig === ph.sig) return edits;
+    edits = { sig: ph.sig, e: new Uint8Array(ph.W * ph.H), ver: 0 };
+    try {
+      var sv = JSON.parse(localStorage.getItem(ED_KEY));
+      if (sv && sv.sig === ph.sig) { // lengdekodet: verdi,antall,verdi,antall …
+        var a = sv.rle, at = 0;
+        for (var k = 0; k < a.length; k += 2) { edits.e.fill(a[k], at, at + a[k + 1]); at += a[k + 1]; }
+      }
+    } catch (err) {}
+    return edits;
+  }
+  function saveEdits() {
+    if (!edits) return;
+    var e = edits.e, rle = [], k = 0;
+    while (k < e.length) { var v = e[k], n = 1; while (k + n < e.length && e[k + n] === v) n++; rle.push(v, n); k += n; }
+    try { localStorage.setItem(ED_KEY, JSON.stringify({ sig: edits.sig, rle: rle })); } catch (err) {}
+  }
+  function finalMask(ph, auto) {
+    var ed = loadEdits(ph), N = ph.W * ph.H, m = new Uint8Array(N);
+    for (var i = 0; i < N; i++) m[i] = ed.e[i] === 2 ? 0 : (ed.e[i] === 1 || auto[i]) ? 1 : 0;
+    return m;
+  }
+  function tolOf(sens) { return 6 + sens * 6; }       // følsomhet 1–10
+  function sensOf(tol) { return Math.max(1, Math.min(10, Math.round((tol - 6) / 6))); }
+  // Svar: maskebilder (hvitt på objektet / hvitt utenfor), eller null når det ikke er noe objekt
+  var maskCache = {};
+  function findCar(href, fx, fy, tol) {
+    return photo(href).then(function (ph) {
+      var ed = loadEdits(ph), key = ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol + ':' + ed.ver;
+      if (maskCache[key]) return maskCache[key];
+      var m = finalMask(ph, autoMask(ph, fx, fy, tol)), N = ph.W * ph.H, inside = 0;
+      var cv = document.createElement('canvas'); cv.width = ph.W; cv.height = ph.H;
+      var g = cv.getContext('2d'), id = g.createImageData(ph.W, ph.H), d = id.data;
+      for (var p = 0; p < N; p++) { var v = m[p] ? 255 : 0; if (v) inside++; d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = v; d[p * 4 + 3] = 255; }
+      if (inside / N < 0.005 || inside / N > 0.98) return (maskCache[key] = null);
       g.putImageData(id, 0, 0);
-      var res = { href: cv.toDataURL('image/png'), share: share };
+      var res = { href: cv.toDataURL('image/png'), share: inside / N };
       for (p = 0; p < N * 4; p += 4) { d[p] = d[p + 1] = d[p + 2] = 255 - d[p]; }
       g.putImageData(id, 0, 0);
-      res.inv = cv.toDataURL('image/png'); // hvitt utenfor objektet
-      return res;
-    }).catch(function () { return null; }));
+      res.inv = cv.toDataURL('image/png');
+      return (maskCache[key] = res);
+    }).catch(function () { return null; });
+  }
+
+  /* Vinduet «Juster objektet»: bildet med det valgte området i blått. Trykk på objektet for å velge det,
+     tegn til eller visk ut med fingeren, stor/liten pensel, følsomhet, angre og nullstill. */
+  var ed = { dlg: null, mode: 'pick', big: false, zoom: 1, undo: [], done: null, ph: null, href: null, seed: null, tol: 30 };
+  function openEditor(done) {
+    var bd = backdrop();
+    if (!bd) return;
+    if (!ed.dlg) buildEditor();
+    ed.done = done || null; ed.href = bd.href; ed.seed = seedOf(); ed.tol = obj.tol; ed.undo = []; ed.zoom = 1; ed.mode = obj.seed ? null : 'pick';
+    ed.ph = null; edRender();
+    ed.dlg.showModal();
+    photo(bd.href).then(function (ph) { ed.ph = ph; loadEdits(ph); edRender(); });
+  }
+  function buildEditor() {
+    var d = ed.dlg = document.createElement('dialog');
+    d.className = 'bkobj-ed'; d.setAttribute('aria-label', 'Juster objektet');
+    d.innerHTML = '<div class="bkobj-ed-head"><button type="button" data-e="cancel">Avbryt</button><h3>Juster objektet</h3><button type="button" data-e="ok" class="on">Ferdig</button></div>' +
+      '<div class="bkobj-ed-stage"><canvas></canvas></div>' +
+      '<p class="bkobj-ed-msg" role="status"></p>' +
+      '<div class="bkobj-ed-tools">' +
+      '<div class="bkobj-ed-row"><button type="button" data-m="pick">👆 Velg objekt</button><button type="button" data-m="add">✏️ Tegn til</button><button type="button" data-m="del">🧽 Visk ut</button><button type="button" data-e="size">Pensel: liten</button><button type="button" data-e="zoom">🔍 1×</button></div>' +
+      '<div class="bkobj-ed-row"><button type="button" data-e="undo">↶ Angre</button><button type="button" data-e="reset">Nullstill</button>' +
+      '<label>Følsomhet <input type="range" min="1" max="10" step="1"> <span></span></label></div></div>';
+    document.body.appendChild(d);
+    var cv = q('canvas', d), sens = q('input', d);
+    d.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.m) ed.mode = ed.mode === b.dataset.m ? null : b.dataset.m;
+      var a = b.dataset.e;
+      if (a === 'size') ed.big = !ed.big;
+      if (a === 'zoom') { var st0 = q('.bkobj-ed-stage', d), cx = (st0.scrollLeft + st0.clientWidth / 2) / ed.zoom, cy = (st0.scrollTop + st0.clientHeight / 2) / ed.zoom;
+        ed.zoom = ed.zoom >= 3 ? 1 : ed.zoom + 1; edRender(); st0.scrollLeft = cx * ed.zoom - st0.clientWidth / 2; st0.scrollTop = cy * ed.zoom - st0.clientHeight / 2; return; }
+      if (a === 'undo' && ed.undo.length) { var u = ed.undo.pop(); edits.e = u.e; ed.seed = u.seed; ed.tol = u.tol; edits.ver++; }
+      if (a === 'reset' && edits) { pushUndo(); edits.e = new Uint8Array(edits.e.length); ed.seed = { fx: 0.5, fy: 0.56 }; ed.tol = 30; edits.ver++; }
+      if (a === 'cancel') { if (ed.undo.length) { var first = ed.undo[0]; edits.e = first.e; edits.ver++; } d.close(); return; }
+      if (a === 'ok') {
+        obj.seed = ed.seed; obj.tol = ed.tol; obj.on = true; saveObj(); saveEdits(); d.close();
+        cover = null; paintCover(); if (ed.done) ed.done(); return;
+      }
+      edRender();
+    });
+    sens.addEventListener('input', function () { q('label span', d).textContent = sens.value; });
+    sens.addEventListener('change', function () { pushUndo(); ed.tol = tolOf(+sens.value); edRender(); });
+    function pt(e) { var r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; }
+    var painting = false, raf = 0;
+    function paint(e) {
+      if (!ed.ph) return;
+      var p = pt(e), W = ed.ph.W, H = ed.ph.H, cx = p.fx * W, cy = p.fy * H, rr = W * (ed.big ? 0.035 : 0.012), v = ed.mode === 'add' ? 1 : 2;
+      for (var y = Math.max(0, Math.floor(cy - rr)); y <= Math.min(H - 1, Math.ceil(cy + rr)); y++)
+        for (var x = Math.max(0, Math.floor(cx - rr)); x <= Math.min(W - 1, Math.ceil(cx + rr)); x++)
+          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rr * rr) edits.e[y * W + x] = v;
+      edits.ver++;
+      if (!raf) raf = requestAnimationFrame(function () { raf = 0; edRender(); });
+    }
+    // Én finger tegner (eller flytter bildet når ingen pensel er valgt), to fingre flytter alltid bildet
+    var fingers = {}, pan = null, stage = q('.bkobj-ed-stage', d);
+    function count() { return Object.keys(fingers).length; }
+    function mid() { var x = 0, y = 0, n = 0; for (var k in fingers) { x += fingers[k].x; y += fingers[k].y; n++; } return { x: x / n, y: y / n }; }
+    cv.addEventListener('pointerdown', function (e) {
+      if (!ed.ph) return;
+      e.preventDefault(); cv.setPointerCapture(e.pointerId);
+      fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (count() >= 2 || !ed.mode) {
+        if (painting) { painting = false; var u = ed.undo.pop(); if (u) { edits.e = u.e; edits.ver++; edRender(); } }
+        pan = { m: mid(), l: stage.scrollLeft, t: stage.scrollTop }; return;
+      }
+      if (ed.mode === 'pick') { pushUndo(); ed.seed = pt(e); ed.mode = null; edRender(); return; }
+      painting = true; pushUndo(); paint(e);
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!fingers[e.pointerId]) return;
+      fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (pan) { var m = mid(); stage.scrollLeft = pan.l - (m.x - pan.m.x); stage.scrollTop = pan.t - (m.y - pan.m.y); return; }
+      if (painting) paint(e);
+    });
+    function end(e) {
+      delete fingers[e.pointerId];
+      if (pan && count() === 0) pan = null; else if (pan) pan = { m: mid(), l: stage.scrollLeft, t: stage.scrollTop };
+      if (painting) { painting = false; edRender(); }
+    }
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    d.addEventListener('cancel', function () { if (ed.undo.length) { edits.e = ed.undo[0].e; edits.ver++; } });
+  }
+  // Bildet så stort som plassen tillater (også større enn arbeidsstørrelsen), uten å endre formen
+  function fitCanvas() {
+    var cv = q('canvas', ed.dlg), st = q('.bkobj-ed-stage', ed.dlg);
+    if (!cv.width) return;
+    var maxW = st.clientWidth - 16, maxH = window.innerHeight * (window.innerWidth < 700 ? 0.5 : 0.62);
+    var k = Math.min(maxW / cv.width, maxH / cv.height) * ed.zoom;
+    st.style.height = ed.zoom > 1 ? Math.ceil(Math.min(maxH, cv.height * k / ed.zoom) * 1.6 + 16) + 'px' : '';
+    st.style.flex = ed.zoom > 1 ? 'none' : '';
+    cv.style.width = Math.floor(cv.width * k) + 'px'; cv.style.height = Math.floor(cv.height * k) + 'px';
+  }
+  window.addEventListener('resize', function () { if (ed.dlg && ed.dlg.open) fitCanvas(); });
+  function pushUndo() { if (!edits) return; ed.undo.push({ e: edits.e.slice(), seed: ed.seed, tol: ed.tol }); if (ed.undo.length > 30) ed.undo.splice(1, 1); }
+  function edRender() {
+    var d = ed.dlg, cv = q('canvas', d), msg = q('.bkobj-ed-msg', d);
+    [].forEach.call(d.querySelectorAll('[data-m]'), function (b) { b.setAttribute('aria-pressed', String(ed.mode === b.dataset.m)); });
+    q('[data-e=size]', d).textContent = 'Pensel: ' + (ed.big ? 'stor' : 'liten');
+    q('[data-e=undo]', d).disabled = !ed.undo.length;
+    var sens = q('input', d); sens.value = sensOf(ed.tol); q('label span', d).textContent = sens.value;
+    cv.style.touchAction = 'none'; cv.style.cursor = ed.mode ? 'crosshair' : 'grab';
+    q('[data-e=zoom]', d).textContent = '🔍 ' + ed.zoom + '×';
+    var ph = ed.ph;
+    if (!ph) { msg.textContent = 'Leser bildet …'; return; }
+    var auto = autoMask(ph, ed.seed.fx, ed.seed.fy, ed.tol), m = finalMask(ph, auto), W = ph.W, H = ph.H, N = W * H, rgb = ph.rgb;
+    cv.width = W; cv.height = H;
+    var g = cv.getContext('2d'), id = g.createImageData(W, H), px = id.data, inside = 0;
+    for (var i = 0; i < N; i++) {
+      var r = rgb[i * 4], gg = rgb[i * 4 + 1], b = rgb[i * 4 + 2];
+      if (m[i]) {
+        inside++;
+        var x = i % W, edge = (x > 0 && !m[i - 1]) || (x < W - 1 && !m[i + 1]) || (i >= W && !m[i - W]) || (i < N - W && !m[i + W]);
+        if (edge) { r = 10; gg = 80; b = 220; } else { r = r * 0.55 + 31 * 0.45; gg = gg * 0.55 + 111 * 0.45; b = b * 0.55 + 235 * 0.45; }
+      } else { r *= 0.75; gg *= 0.75; b *= 0.75; }
+      px[i * 4] = r; px[i * 4 + 1] = gg; px[i * 4 + 2] = b; px[i * 4 + 3] = 255;
+    }
+    g.putImageData(id, 0, 0);
+    fitCanvas();
+    // Punktet som er valgt
+    g.beginPath(); g.arc(ed.seed.fx * W, ed.seed.fy * H, Math.max(4, W / 80), 0, 7); g.lineWidth = 2; g.strokeStyle = '#fff'; g.fillStyle = '#f59e0b'; g.fill(); g.stroke();
+    var hint = ed.mode === 'pick' ? 'Trykk på objektet (for eksempel lakken på bilen).' : ed.mode === 'add' ? 'Mal over det som mangler.' : ed.mode === 'del' ? 'Mal over det som ikke hører med.' :
+      'Det blå er objektet. Mangler noe? Skru opp følsomheten eller bruk «Tegn til». Er noe med som ikke skal? Bruk «Visk ut».';
+    if (ed.zoom > 1) hint += ed.mode ? ' Flytt bildet med to fingre.' : ' Dra for å flytte bildet.';
+    msg.textContent = (inside / N < 0.005 ? 'Ingenting er valgt ennå. ' : '') + hint;
   }
 
   var dlg = null, prev = null, layer = null, drag = null;
@@ -143,8 +320,7 @@
       '<div class="bkstr-stage"><svg class="bkstr-prev" xmlns="' + NS + '" role="img" aria-label="Forhåndsvisning på bilen"></svg>' +
       '<p class="bkstr-note" role="status"></p>' +
       '<div class="bkstr-clip" hidden><label class="bkstr-chk"><input type="checkbox" data-c="on"> Vis bare på bilen</label>' +
-      '<button type="button" class="bkstr-pickbtn">Trykk på bilen for å velge den</button>' +
-      '<label class="bkstr-tol">Følsomhet <input type="range" min="10" max="60" step="2" data-c="tol"></label></div></div>' +
+      '<button type="button" class="bkstr-pickbtn">Juster bilen …</button></div></div>' +
       '<div class="bkstr-pick"><p class="bkstr-lbl">1. Velg stripe</p><div class="bkstr-grid" role="radiogroup" aria-label="Velg stripe"></div></div>' +
       '<div class="bkstr-side"><p class="bkstr-lbl">2. Tilpass</p>' +
       '<label>Lengde <output data-o="len"></output><input type="range" min="20" max="290" step="5" data-f="len"></label>' +
@@ -167,12 +343,12 @@
       if (c) { st[c.parentNode.dataset.key] = c.dataset.hex; render(true); }
       if (e.target.closest('.bkstr-x,.bkstr-cancel')) dlg.close();
       if (e.target.closest('.bkstr-add')) add();
-      if (e.target.closest('.bkstr-pickbtn')) { clip.pick = !clip.pick; clip.on = true; render(); }
+      if (e.target.closest('.bkstr-pickbtn')) { clip.on = true; openEditor(function () { render(); }); }
       if (e.target === dlg) dlg.close();
     });
     dlg.addEventListener('change', function (e) {
       var c = e.target.dataset.c; if (!c) return;
-      if (c === 'on') clip.on = e.target.checked; else { obj.tol = Number(e.target.value); saveObj(); paintCover(); }
+      if (c === 'on') clip.on = e.target.checked;
       render();
     });
     dlg.addEventListener('input', function (e) {
@@ -183,12 +359,6 @@
     // Dra stripen rundt på bilen i forhåndsvisningen
     function pt(e) { var p = prev.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(prev.getScreenCTM().inverse()); }
     prev.addEventListener('pointerdown', function (e) {
-      var bd = backdrop();
-      if (clip.pick && bd) {
-        var c = pt(e);
-        obj.seed = { fx: (c.x - bd.x) / bd.w, fy: (c.y - bd.y) / bd.h }; saveObj();
-        clip.pick = false; e.preventDefault(); render(); paintCover(); return;
-      }
       if (!layer || !e.target.closest('.bkstr-stripe')) return;
       var p = pt(e), cur = layer.dataset;
       drag = { dx: p.x - +cur.x, dy: p.y - +cur.y };
@@ -244,22 +414,19 @@
     prev.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
     var body = inner(svg), box = q('.bkstr-clip', dlg);
     box.hidden = !bd;
-    q('[data-c=on]', dlg).checked = clip.on; q('[data-c=tol]', dlg).value = obj.tol;
-    q('.bkstr-pickbtn', dlg).setAttribute('aria-pressed', String(clip.pick));
-    q('.bkstr-pickbtn', dlg).textContent = clip.pick ? 'Trykk på bilen i bildet over …' : 'Trykk på bilen for å velge den';
-    prev.classList.toggle('bkstr-picking', !!(clip.pick && bd));
+    q('[data-c=on]', dlg).checked = clip.on;
     if (bd && clip.on) {
       // Stripen svakt over alt, og helt synlig bare der bilen er
       prev.innerHTML = bg + '<defs><mask id="bkstr-m" maskUnits="userSpaceOnUse" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '"><rect x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" fill="#fff"/></mask></defs>' +
         '<g class="bkstr-stripe bkstr-ghost" opacity="0.35">' + body + '</g><g mask="url(#bkstr-m)"><g class="bkstr-stripe">' + body + '</g></g>';
-      var seed = seedOf(), want = bd.href + seed.fx + seed.fy + obj.tol;
+      var seed = seedOf(), want = bd.href + seed.fx + seed.fy + obj.tol + ':' + (edits ? edits.ver : 0);
       prev.dataset.want = want;
       findCar(bd.href, seed.fx, seed.fy, obj.tol).then(function (res) {
         if (prev.dataset.want !== want) return;
         var mk = q('#bkstr-m', prev);
         if (res && mk) mk.innerHTML = '<image href="' + res.href + '" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" preserveAspectRatio="none"/>';
-        q('.bkstr-note', dlg).textContent = res ? 'Stripen vises bare på bilen. Er feil del valgt, trykk på knappen under og så på bilen.'
-          : 'Fant ikke bilen tydelig i bildet. Trykk på knappen under og så på bilen, eller juster følsomheten.';
+        q('.bkstr-note', dlg).textContent = res ? 'Stripen vises bare på bilen. Er feil del valgt, trykk «Juster bilen».'
+          : 'Fant ikke bilen tydelig i bildet. Trykk «Juster bilen» og velg den.';
       });
     } else {
       prev.innerHTML = bg + '<g class="bkstr-stripe">' + body + '</g>';
@@ -308,7 +475,7 @@
       (function next() { var f = steps.shift(); if (!f) return; try { f(); } catch (e) {} setTimeout(next, 120); })();
     })();
   }
-  function open() { if (!dlg) build(); pos = null; clip.pick = false; if (obj.on) clip.on = true; render(true); dlg.showModal(); }
+  function open() { if (!dlg) build(); pos = null; if (obj.on) clip.on = true; render(true); dlg.showModal(); }
   window.BakklandStripes = { open: open };
 
   /* «Design bare på objektet»: et valg under Bakgrunnsbilde. Legger en kopi av bakgrunnsbildet over
@@ -319,78 +486,31 @@
   function objStatus(t) { var el = q('.bkobj-status'); if (el) el.textContent = t || ''; }
   function syncBar() {
     var b = bar(); if (!b) return;
-    var on = q('[data-bkobj=on]', b), pk = q('[data-bkobj=pick]', b), tl = q('[data-bkobj=tol]', b);
+    var on = q('[data-bkobj=on]', b);
     if (!on) return;
-    on.checked = obj.on; tl.value = obj.tol;
-    pk.setAttribute('aria-pressed', String(obj.pick));
-    pk.textContent = obj.pick ? 'Trykk på objektet i bildet …' : 'Velg objekt i bildet';
+    on.checked = obj.on;
     q('.bkobj-more', b).hidden = !obj.on;
-    var cv = q('#dc-canvas'); if (cv) cv.classList.toggle('bkobj-picking', obj.pick);
   }
   function injectBar() {
     var b = bar(); if (!b || q('[data-bkobj=on]', b)) return;
     var w = document.createElement('div'); w.className = 'bkobj';
     w.innerHTML = '<label class="bkobj-chk"><input type="checkbox" data-bkobj="on"> Vis designet bare på objektet</label>' +
-      '<span class="bkobj-more"><button type="button" data-bkobj="pick">Velg objekt i bildet</button>' +
-      '<label>Følsomhet <input type="range" min="10" max="60" step="2" data-bkobj="tol"></label></span>' +
+      '<span class="bkobj-more"><button type="button" data-bkobj="edit">Juster objektet …</button></span>' +
       '<span class="bkobj-status" role="status"></span>';
     var hint = q('.dc-bd-hint', b); hint ? b.insertBefore(w, hint) : b.appendChild(w);
     w.addEventListener('change', function (e) {
-      var k = e.target.dataset.bkobj;
-      if (k === 'on') { obj.on = e.target.checked; obj.pick = false; }
-      if (k === 'tol') obj.tol = Number(e.target.value);
-      saveObj(); syncBar(); paintCover();
+      if (e.target.dataset.bkobj !== 'on') return;
+      obj.on = e.target.checked; saveObj(); syncBar(); paintCover();
+      if (obj.on && !obj.seed) openEditor(function () { syncBar(); toast('Designet vises nå bare på objektet.'); });
     });
     w.addEventListener('click', function (e) {
-      if (!e.target.closest('[data-bkobj=pick]')) return;
-      obj.pick = !obj.pick; syncBar();
-      objStatus(obj.pick ? 'Trykk på bilen (eller objektet) i bildet.' : '');
-      if (obj.pick) {
-        // På mobil ligger Innstillinger over lerretet: lukk panelet så bildet kan trykkes på
-        var sm = q('#dc-settings-menu'), cv = q('#dc-canvas');
-        if (sm && cv && !sm.hidden) {
-          var a = sm.getBoundingClientRect(), c = cv.getBoundingClientRect();
-          var cover = Math.max(0, Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top)) * Math.max(0, Math.min(a.right, c.right) - Math.max(a.left, c.left));
-          if (cover > c.width * c.height * 0.25) { var cl = q('.dc-close-menu', sm); if (cl) cl.click(); else sm.hidden = true; }
-        }
-      }
-      pickBanner();
+      if (!e.target.closest('[data-bkobj=edit]')) return;
+      openEditor(function () { syncBar(); toast('Designet vises nå bare på objektet.'); });
     });
     syncBar();
   }
   // Nytt bilde: start med standardpunktet igjen
   document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('[data-bd-file]')) { obj.seed = null; saveObj(); } }, true);
-  // Velg objekt: fang trykket på lerretet før designverktøyet får det
-  document.addEventListener('pointerdown', function (e) {
-    if (!obj.pick) return;
-    var cv = q('#dc-canvas'), img = cv && q('[data-backdrop]', cv);
-    if (!img || !cv.contains(e.target)) return;
-    e.preventDefault(); e.stopPropagation();
-    swallow = Date.now() + 700; // svelg også slipp og klikk, så markeringen i designet står
-    var pnt = cv.createSVGPoint(); pnt.x = e.clientX; pnt.y = e.clientY;
-    var c = pnt.matrixTransform(cv.getScreenCTM().inverse());
-    var x = +img.getAttribute('x'), y = +img.getAttribute('y'), w = +img.getAttribute('width'), h = +img.getAttribute('height');
-    if (c.x < x || c.y < y || c.x > x + w || c.y > y + h) return;
-    obj.seed = { fx: (c.x - x) / w, fy: (c.y - y) / h }; obj.pick = false; obj.on = true; saveObj(); syncBar(); pickBanner(); paintCover(); toast('Objektet er valgt. Designet vises nå bare på det.');
-  }, true);
-  var swallow = 0;
-  ['pointerup', 'click', 'mouseup', 'touchend'].forEach(function (t) {
-    document.addEventListener(t, function (e) {
-      var cv = q('#dc-canvas');
-      if (cv && cv.contains(e.target) && (cv.classList.contains('bkobj-picking') || Date.now() < swallow)) { e.stopPropagation(); if (t === 'click') swallow = 0; }
-    }, true);
-  });
-  // Melding over lerretet mens man velger objekt, med «Avbryt»
-  function pickBanner() {
-    var b = q('.bkobj-banner');
-    if (!obj.pick) { if (b) b.remove(); return; }
-    if (b) return;
-    var host = q('#designComposer'); if (!host) return;
-    b = document.createElement('div'); b.className = 'bkobj-banner'; b.setAttribute('role', 'status');
-    b.innerHTML = '<span>Trykk på bilen (eller objektet) i bildet</span><button type="button">Avbryt</button>';
-    q('button', b).addEventListener('click', function () { obj.pick = false; syncBar(); objStatus(''); pickBanner(); });
-    host.appendChild(b);
-  }
   function toast(t) {
     var host = q('#designComposer'); if (!host) return;
     var b = document.createElement('div'); b.className = 'bkobj-banner'; b.setAttribute('role', 'status'); b.textContent = t;
@@ -425,13 +545,13 @@
   function paintCover() {
     var bd = backdrop();
     if (!obj.on || !bd) { cover = null; placeCover(); objStatus(''); return; }
-    var sd = seedOf(), key = bd.href.length + bd.href.slice(-40) + sd.fx + sd.fy + obj.tol;
+    var sd = seedOf(), key = bd.href.length + bd.href.slice(-40) + sd.fx + sd.fy + obj.tol + ':' + (edits ? edits.ver : 0);
     if (cover && cover.key === key) { placeCover(); return; }
     cover = { key: key, res: null };
     findCar(bd.href, sd.fx, sd.fy, obj.tol).then(function (res) {
       if (!cover || cover.key !== key) return;
       cover.res = res; placeCover();
-      objStatus(res ? 'Designet vises bare på objektet. Feil del? Trykk «Velg objekt i bildet».' : 'Fant ikke objektet tydelig. Trykk «Velg objekt i bildet» og så på objektet, eller juster følsomheten.');
+      objStatus(res ? 'Designet vises bare på objektet. Er noe feil, trykk «Juster objektet».' : 'Fant ikke objektet tydelig. Trykk «Juster objektet» og velg det.');
     });
   }
 
