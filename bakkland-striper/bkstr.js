@@ -47,6 +47,8 @@
   }
 
   /* Tegnet bil sett fra siden, 450 × 150 cm (front til venstre) */
+  // Designverktøyet tar maks 300 cm, og legger ~2 % luft rundt figuren
+  var MAXCM = 294;
   var CAR = { w: 450, h: 150, stripeY: 96 };
   var CAR_SVG =
     '<path d="M5 118Q5 92 30 88L95 80Q130 50 175 40L300 38Q340 40 370 62L425 70Q445 74 445 95L445 118Q445 126 437 126L395 126A38 38 0 0 0 319 126L131 126A38 38 0 0 0 55 126L13 126Q5 126 5 118Z" fill="#dfe4e8" stroke="#7c8a95" stroke-width="1.5"/>' +
@@ -145,7 +147,7 @@
       '<label class="bkstr-tol">Følsomhet <input type="range" min="10" max="60" step="2" data-c="tol"></label></div></div>' +
       '<div class="bkstr-pick"><p class="bkstr-lbl">1. Velg stripe</p><div class="bkstr-grid" role="radiogroup" aria-label="Velg stripe"></div></div>' +
       '<div class="bkstr-side"><p class="bkstr-lbl">2. Tilpass</p>' +
-      '<label>Lengde <output data-o="len"></output><input type="range" min="20" max="300" step="5" data-f="len"></label>' +
+      '<label>Lengde <output data-o="len"></output><input type="range" min="20" max="290" step="5" data-f="len"></label>' +
       '<label>Kraftighet <output data-o="thick"></output><input type="range" min="0.4" max="2" step="0.05" data-f="thick"></label>' +
       '<label class="bkstr-chk"><input type="checkbox" data-f="flip"> Speilvend (pek andre veien)</label>' +
       '<p class="bkstr-lbl">Farge 1</p>' + sw('c1') + '<p class="bkstr-lbl">Farge 2 <small>(velg samme farge for én farge)</small></p>' + sw('c2') +
@@ -267,8 +269,8 @@
     [].forEach.call(prev.querySelectorAll('.bkstr-stripe'), function (l) { l.style.cursor = 'move'; });
     place();
     q('.bkstr-note', dlg).textContent = note;
-    q('.bkstr-size', dlg).textContent = sz ? 'Ferdig mål: ' + cm(sz.w) + ' × ' + cm(sz.h) + (sz.w > 300 || sz.h > 300 ? ' – for stort, gjør stripen kortere' : '') : '';
-    q('.bkstr-add', dlg).disabled = !!(sz && (sz.w > 300 || sz.h > 300));
+    q('.bkstr-size', dlg).textContent = sz ? 'Ferdig mål: ' + cm(sz.w) + ' × ' + cm(sz.h) + (sz.w > MAXCM || sz.h > MAXCM ? ' – for stort, gjør stripen kortere' : '') : '';
+    q('.bkstr-add', dlg).disabled = !!(sz && (sz.w > MAXCM || sz.h > MAXCM));
   }
   function setNum(inp, v) {
     var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -279,6 +281,7 @@
   function add() {
     var s = shape(st.id), svg = s.make(opts(st)), sz = sizeOf(svg), real = realSize(svg), inp = document.getElementById('dc-file');
     if (!inp) { alert('Fant ikke designverktøyet. Last siden på nytt og prøv igjen.'); return; }
+    if (real.w > 300) { var k = 300 / real.w; real = { w: 300, h: real.h * k }; }
     var bd = backdrop(), at = bd && layer ? { x: +layer.dataset.x, y: +layer.dataset.y } : null;
     var file = new File([svg], s.name + '.svg', { type: 'image/svg+xml' }), dt = new DataTransfer();
     dt.items.add(file); inp.files = dt.files;
@@ -293,10 +296,16 @@
       var t = status ? status.textContent : '', w = document.getElementById('dc-width'), lock = document.getElementById('dc-proportions');
       if (!/lagt til/i.test(t) || !w) { if (tries++ < 80 && (!t || /Leser|kontroll/i.test(t))) setTimeout(wait, 150); return; }
       if (lock && !lock.checked) { lock.checked = true; lock.dispatchEvent(new Event('change', { bubbles: true })); }
-      setNum(w, real.w);
-      var x = document.getElementById('dc-x'), y = document.getElementById('dc-y');
-      if (at && x && y) { setNum(x, at.x - (real.w - sz.w) / 2); setNum(y, at.y - (real.h - sz.h) / 2); }
-      if (status) status.textContent = s.name + ' er lagt til, ' + cm(sz.w) + ' lang. Flytt den på plass, eller dra i hjørnene for å endre størrelsen.';
+      // Panelet tegnes på nytt etter hver endring, så feltene hentes på nytt mellom hvert steg
+      var el = function (id) { return document.getElementById(id); };
+      var steps = [function () { setNum(el('dc-width'), real.w); }];
+      if (at) steps.push(function () { setNum(el('dc-x'), at.x - (real.w - sz.w) / 2); }, function () { setNum(el('dc-y'), at.y - (real.h - sz.h) / 2); });
+      steps.push(function () {
+        var wi = el('dc-width');
+        if (wi && Math.abs(parseFloat(String(wi.value).replace(',', '.')) - real.w) > 0.5) setNum(wi, real.w);
+        if (status) status.textContent = s.name + ' er lagt til, ' + cm(sz.w) + ' lang. Flytt den på plass, eller dra i hjørnene for å endre størrelsen.';
+      });
+      (function next() { var f = steps.shift(); if (!f) return; try { f(); } catch (e) {} setTimeout(next, 120); })();
     })();
   }
   function open() { if (!dlg) build(); pos = null; clip.pick = false; if (obj.on) clip.on = true; render(true); dlg.showModal(); }
