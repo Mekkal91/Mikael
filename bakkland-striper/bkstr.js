@@ -22,9 +22,11 @@
   // Felles for forhåndsvisningen og lerretet: punktet på objektet (andel av bildet) og følsomheten
   var OBJ_KEY = 'bkstr-objekt';
   var obj = (function () { try { return JSON.parse(localStorage.getItem(OBJ_KEY)) || {}; } catch (e) { return {}; } })();
-  obj = { on: !!obj.on, seed: obj.seed || null, tol: obj.tol || 30 };
-  function saveObj() { try { localStorage.setItem(OBJ_KEY, JSON.stringify({ on: obj.on, seed: obj.seed, tol: obj.tol })); } catch (e) {} }
-  function seedOf() { return obj.seed || { fx: 0.5, fy: 0.56 }; }
+  obj = { on: !!obj.on, seeds: obj.seeds || (obj.seed ? [obj.seed] : []), tol: obj.tol || 30 };
+  function saveObj() { try { localStorage.setItem(OBJ_KEY, JSON.stringify({ on: obj.on, seeds: obj.seeds, tol: obj.tol })); } catch (e) {} }
+  var DEF_SEED = { fx: 0.5, fy: 0.56 };
+  function seedsOf() { return obj.seeds.length ? obj.seeds : [DEF_SEED]; }
+  function skey(ss) { return ss.map(function (z) { return z.fx.toFixed(3) + ',' + z.fy.toFixed(3); }).join(';'); }
   function q(s, r) { return (r || document).querySelector(s); }
   function opts(o) { return { c1: o.c1, c2: o.c2, len: o.len * 10, thick: o.thick, flip: o.flip }; }
   function shape(id) { for (var i = 0; i < S.length; i++) if (S[i].id === id) return S[i]; return S[0]; }
@@ -81,8 +83,8 @@
       return { W: W, H: H, rgb: rgb, px: px, sig: W + 'x' + H + ':' + sum };
     }));
   }
-  function autoMask(ph, fx, fy, tol) {
-    var key = ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol;
+  function colorFill(ph, fx, fy, tol) {
+    var key = 'c' + ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol;
     if (detCache[key]) return detCache[key];
     var W = ph.W, H = ph.H, px = ph.px, N = W * H, m = new Uint8Array(N);
     var sx = Math.min(W - 3, Math.max(2, Math.round(fx * W))), sy = Math.min(H - 3, Math.max(2, Math.round(fy * H)));
@@ -132,6 +134,76 @@
     return (detCache[key] = res);
   }
 
+  /* Bakgrunnen: fylles innover fra bildekantene så lenge fargen glir jevnt (fotobakgrunn, vegg, himmel).
+     Det som er igjen, er kandidater til objektet. Høy følsomhet = strengere bakgrunn = mer objekt. */
+  function background(ph, tol) {
+    var key = 'b' + ph.sig + ':' + tol;
+    if (detCache[key]) return detCache[key];
+    var W = ph.W, H = ph.H, px = ph.px, N = W * H, bg = new Uint8Array(N), root = new Int32Array(N), qu = new Int32Array(N), h = 0, t = 0;
+    var bt = Math.max(10, 78 - tol), near = (bt * 0.22) * (bt * 0.22), far = (bt * 1.1) * (bt * 1.1);
+    function d2(a, b) { var i = a * 4, j = b * 4, x = px[i] - px[j], y = px[i + 1] - px[j + 1], z = px[i + 2] - px[j + 2]; return x * x + y * y + z * z; }
+    function seed(z) { if (!bg[z]) { bg[z] = 1; root[z] = z; qu[t++] = z; } }
+    for (var x = 0; x < W; x++) { seed(x); seed((H - 1) * W + x); }
+    for (var y = 0; y < H; y++) { seed(y * W); seed(y * W + W - 1); }
+    while (h < t) {
+      var i = qu[h++], cx = i % W, nb = [cx > 0 ? i - 1 : -1, cx < W - 1 ? i + 1 : -1, i - W, i + W];
+      for (var k = 0; k < 4; k++) {
+        var o = nb[k];
+        if (o < 0 || o >= N || bg[o]) continue;
+        if (d2(o, i) < near && d2(o, root[i]) < far) { bg[o] = 1; root[o] = root[i]; qu[t++] = o; }
+      }
+    }
+    // Bare til hjelp når bakgrunnen er rolig og ensartet (fotovegg, garasjevegg, himmel)
+    var n = 0, sr = 0, sg = 0, sb = 0, qq = 0;
+    for (var p = 0; p < N; p += 3) if (bg[p]) { var j = p * 4; sr += px[j]; sg += px[j + 1]; sb += px[j + 2]; qq += px[j] * px[j] + px[j + 1] * px[j + 1] + px[j + 2] * px[j + 2]; n++; }
+    var sd = n ? Math.sqrt(Math.max(0, qq / n - (sr * sr + sg * sg + sb * sb) / (n * n))) : 999;
+    bg.calm = n * 3 / N > 0.3 && sd < 30;
+    return (detCache[key] = bg);
+  }
+  // Den sammenhengende delen som ikke er bakgrunn, rundt punktet, med hull fylt
+  function bgObject(ph, fx, fy, tol) {
+    var key = 'o' + ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol;
+    if (detCache[key] !== undefined) return detCache[key];
+    var W = ph.W, H = ph.H, N = W * H, bg = background(ph, tol);
+    var sx = Math.min(W - 1, Math.max(0, Math.round(fx * W))), sy = Math.min(H - 1, Math.max(0, Math.round(fy * H))), s0 = sy * W + sx;
+    if (!bg.calm || bg[s0]) return (detCache[key] = null);
+    var m = new Uint8Array(N), qu = new Int32Array(N), h = 0, t = 0;
+    m[s0] = 1; qu[t++] = s0;
+    while (h < t) {
+      var i = qu[h++], cx = i % W, nb = [cx > 0 ? i - 1 : -1, cx < W - 1 ? i + 1 : -1, i - W, i + W];
+      for (var k = 0; k < 4; k++) { var o = nb[k]; if (o >= 0 && o < N && !bg[o] && !m[o]) { m[o] = 1; qu[t++] = o; } }
+    }
+    // Rører delen store deler av bildekanten, er bakgrunnen for urolig til at dette er til hjelp
+    // (kantpikslene selv er alltid bakgrunn, så sjekk en ring litt inn i bildet)
+    var edge = 0, R = 3;
+    for (var x = 0; x < W; x++) edge += m[R * W + x] + m[(H - 1 - R) * W + x];
+    for (var y = 0; y < H; y++) edge += m[y * W + R] + m[y * W + W - 1 - R];
+    if (t / N > 0.8 || edge > (W + H) * 0.12) return (detCache[key] = null);
+    // Fyll hull (alt som ikke når bildekanten uten å krysse delen)
+    var out = new Uint8Array(N); h = 0; t = 0;
+    function s2(z) { if (!m[z] && !out[z]) { out[z] = 1; qu[t++] = z; } }
+    for (x = 0; x < W; x++) { s2(x); s2((H - 1) * W + x); }
+    for (y = 0; y < H; y++) { s2(y * W); s2(y * W + W - 1); }
+    while (h < t) {
+      var i2 = qu[h++], c2 = i2 % W, nb2 = [c2 > 0 ? i2 - 1 : -1, c2 < W - 1 ? i2 + 1 : -1, i2 - W, i2 + W];
+      for (var k2 = 0; k2 < 4; k2++) { var o2 = nb2[k2]; if (o2 >= 0 && o2 < N && !m[o2] && !out[o2]) { out[o2] = 1; qu[t++] = o2; } }
+    }
+    var res = new Uint8Array(N);
+    for (var p = 0; p < N; p++) res[p] = out[p] ? 0 : 1;
+    return (detCache[key] = res);
+  }
+  // Objektet: for hvert punkt både fargefyllingen fra lakken og delen som skiller seg fra bakgrunnen
+  function autoMask(ph, seeds, tol) {
+    var key = 'a' + ph.sig + ':' + skey(seeds) + ':' + tol;
+    if (detCache[key]) return detCache[key];
+    var N = ph.W * ph.H, m = new Uint8Array(N);
+    seeds.forEach(function (z) {
+      var a = colorFill(ph, z.fx, z.fy, tol), b = bgObject(ph, z.fx, z.fy, tol);
+      for (var i = 0; i < N; i++) if (a[i] || (b && b[i])) m[i] = 1;
+    });
+    return (detCache[key] = m);
+  }
+
   /* Penselendringer: 1 = tegnet til, 2 = visket ut. Lagres per bilde (fingeravtrykk). */
   var ED_KEY = 'bkstr-objekt-pensel', edits = null;
   function loadEdits(ph) {
@@ -161,11 +233,11 @@
   function sensOf(tol) { return Math.max(1, Math.min(10, Math.round((tol - 6) / 6))); }
   // Svar: maskebilder (hvitt på objektet / hvitt utenfor), eller null når det ikke er noe objekt
   var maskCache = {};
-  function findCar(href, fx, fy, tol) {
+  function findCar(href, seeds, tol) {
     return photo(href).then(function (ph) {
-      var ed = loadEdits(ph), key = ph.sig + ':' + fx.toFixed(3) + ':' + fy.toFixed(3) + ':' + tol + ':' + ed.ver;
+      var ed = loadEdits(ph), key = ph.sig + ':' + skey(seeds) + ':' + tol + ':' + ed.ver;
       if (maskCache[key]) return maskCache[key];
-      var m = finalMask(ph, autoMask(ph, fx, fy, tol)), N = ph.W * ph.H, inside = 0;
+      var m = finalMask(ph, autoMask(ph, seeds, tol)), N = ph.W * ph.H, inside = 0;
       var cv = document.createElement('canvas'); cv.width = ph.W; cv.height = ph.H;
       var g = cv.getContext('2d'), id = g.createImageData(ph.W, ph.H), d = id.data;
       for (var p = 0; p < N; p++) { var v = m[p] ? 255 : 0; if (v) inside++; d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = v; d[p * 4 + 3] = 255; }
@@ -186,7 +258,7 @@
     var bd = backdrop();
     if (!bd) return;
     if (!ed.dlg) buildEditor();
-    ed.done = done || null; ed.href = bd.href; ed.seed = seedOf(); ed.tol = obj.tol; ed.undo = []; ed.zoom = 1; ed.mode = obj.seed ? null : 'pick';
+    ed.done = done || null; ed.href = bd.href; ed.seeds = obj.seeds.slice(); ed.tol = obj.tol; ed.undo = []; ed.zoom = 1; ed.mode = obj.seeds.length ? null : 'pick';
     ed.ph = null; edRender();
     ed.dlg.showModal();
     photo(bd.href).then(function (ph) { ed.ph = ph; ed.orig = loadEdits(ph).e.slice(); edRender(); });
@@ -210,11 +282,11 @@
       if (a === 'size') ed.big = !ed.big;
       if (a === 'zoom') { var st0 = q('.bkobj-ed-stage', d), cx = (st0.scrollLeft + st0.clientWidth / 2) / ed.zoom, cy = (st0.scrollTop + st0.clientHeight / 2) / ed.zoom;
         ed.zoom = ed.zoom >= 3 ? 1 : ed.zoom + 1; edRender(); st0.scrollLeft = cx * ed.zoom - st0.clientWidth / 2; st0.scrollTop = cy * ed.zoom - st0.clientHeight / 2; return; }
-      if (a === 'undo' && ed.undo.length) { var u = ed.undo.pop(); edits.e = u.e; ed.seed = u.seed; ed.tol = u.tol; edits.ver++; }
-      if (a === 'reset' && edits) { pushUndo(); edits.e = new Uint8Array(edits.e.length); ed.seed = { fx: 0.5, fy: 0.56 }; ed.tol = 30; edits.ver++; }
+      if (a === 'undo' && ed.undo.length) { var u = ed.undo.pop(); edits.e = u.e; ed.seeds = u.seeds; ed.tol = u.tol; edits.ver++; }
+      if (a === 'reset' && edits) { pushUndo(); edits.e = new Uint8Array(edits.e.length); ed.seeds = []; ed.tol = 30; ed.mode = 'pick'; edits.ver++; }
       if (a === 'cancel') { d.close(); return; }
       if (a === 'ok') {
-        obj.seed = ed.seed; obj.tol = ed.tol; obj.on = true; saveObj(); saveEdits(); ed.saved = true; d.close();
+        obj.seeds = ed.seeds.length ? ed.seeds : [DEF_SEED]; obj.tol = ed.tol; obj.on = true; saveObj(); saveEdits(); ed.saved = true; d.close();
         cover = null; paintCover(); if (ed.done) ed.done(); return;
       }
       edRender();
@@ -251,7 +323,7 @@
         if (painting) { painting = false; var u = ed.undo.pop(); if (u) { edits.e = u.e; edits.ver++; edRender(); } }
         pan = { m: mid(), l: stage.scrollLeft, t: stage.scrollTop }; return;
       }
-      if (ed.mode === 'pick') { pushUndo(); ed.seed = pt(e); ed.mode = null; edRender(); return; }
+      if (ed.mode === 'pick') { pushUndo(); ed.seeds = ed.seeds.concat([pt(e)]); edRender(); return; }
       painting = true; pushUndo(); paint(e, true);
     });
     cv.addEventListener('pointermove', function (e) {
@@ -281,7 +353,7 @@
     cv.style.width = Math.floor(cv.width * k) + 'px'; cv.style.height = Math.floor(cv.height * k) + 'px';
   }
   window.addEventListener('resize', function () { if (ed.dlg && ed.dlg.open) fitCanvas(); });
-  function pushUndo() { if (!edits) return; ed.undo.push({ e: edits.e.slice(), seed: ed.seed, tol: ed.tol }); if (ed.undo.length > 30) ed.undo.splice(1, 1); }
+  function pushUndo() { if (!edits) return; ed.undo.push({ e: edits.e.slice(), seeds: ed.seeds.slice(), tol: ed.tol }); if (ed.undo.length > 30) ed.undo.splice(1, 1); }
   function edRender() {
     var d = ed.dlg, cv = q('canvas', d), msg = q('.bkobj-ed-msg', d);
     [].forEach.call(d.querySelectorAll('[data-m]'), function (b) { b.setAttribute('aria-pressed', String(ed.mode === b.dataset.m)); });
@@ -292,7 +364,7 @@
     q('[data-e=zoom]', d).textContent = '🔍 ' + ed.zoom + '×';
     var ph = ed.ph;
     if (!ph) { msg.textContent = 'Leser bildet …'; return; }
-    var auto = autoMask(ph, ed.seed.fx, ed.seed.fy, ed.tol), m = finalMask(ph, auto), W = ph.W, H = ph.H, N = W * H, rgb = ph.rgb;
+    var seeds = ed.seeds.length ? ed.seeds : [DEF_SEED], auto = autoMask(ph, seeds, ed.tol), m = finalMask(ph, auto), W = ph.W, H = ph.H, N = W * H, rgb = ph.rgb;
     cv.width = W; cv.height = H;
     var g = cv.getContext('2d'), id = g.createImageData(W, H), px = id.data, inside = 0;
     for (var i = 0; i < N; i++) {
@@ -307,8 +379,8 @@
     g.putImageData(id, 0, 0);
     fitCanvas();
     // Punktet som er valgt
-    g.beginPath(); g.arc(ed.seed.fx * W, ed.seed.fy * H, Math.max(4, W / 80), 0, 7); g.lineWidth = 2; g.strokeStyle = '#fff'; g.fillStyle = '#f59e0b'; g.fill(); g.stroke();
-    var hint = ed.mode === 'pick' ? 'Trykk på objektet (for eksempel lakken på bilen).' : ed.mode === 'add' ? 'Mal over det som mangler.' : ed.mode === 'del' ? 'Mal over det som ikke hører med.' :
+    if (ed.seeds.length) ed.seeds.forEach(function (z) { g.beginPath(); g.arc(z.fx * W, z.fy * H, Math.max(4, W / 80), 0, 7); g.lineWidth = 2; g.strokeStyle = '#fff'; g.fillStyle = '#f59e0b'; g.fill(); g.stroke(); });
+    var hint = ed.mode === 'pick' ? (ed.seeds.length ? 'Mangler en del? Trykk der også. «Angre» fjerner siste trykk, «Nullstill» starter på nytt.' : 'Trykk på objektet (for eksempel lakken på bilen).') : ed.mode === 'add' ? 'Mal over det som mangler.' : ed.mode === 'del' ? 'Mal over det som ikke hører med.' :
       'Det blå er objektet. Mangler noe? Skru opp følsomheten eller bruk «Tegn til». Er noe med som ikke skal? Bruk «Visk ut».';
     if (ed.zoom > 1) hint += ed.mode ? ' Flytt bildet med to fingre.' : ' Dra for å flytte bildet.';
     msg.textContent = (inside / N < 0.005 ? 'Ingenting er valgt ennå. ' : '') + hint;
@@ -428,9 +500,9 @@
       // Stripen svakt over alt, og helt synlig bare der bilen er
       prev.innerHTML = bg + '<defs><mask id="bkstr-m" maskUnits="userSpaceOnUse" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '"><rect x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" fill="#fff"/></mask></defs>' +
         '<g class="bkstr-stripe bkstr-ghost" opacity="0.35">' + body + '</g><g mask="url(#bkstr-m)"><g class="bkstr-stripe">' + body + '</g></g>';
-      var seed = seedOf(), want = bd.href + seed.fx + seed.fy + obj.tol + ':' + (edits ? edits.ver : 0);
+      var seeds = seedsOf(), want = bd.href + skey(seeds) + obj.tol + ':' + (edits ? edits.ver : 0);
       prev.dataset.want = want;
-      findCar(bd.href, seed.fx, seed.fy, obj.tol).then(function (res) {
+      findCar(bd.href, seeds, obj.tol).then(function (res) {
         if (prev.dataset.want !== want) return;
         var mk = q('#bkstr-m', prev);
         if (res && mk) mk.innerHTML = '<image href="' + res.href + '" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" preserveAspectRatio="none"/>';
@@ -510,7 +582,7 @@
     w.addEventListener('change', function (e) {
       if (e.target.dataset.bkobj !== 'on') return;
       obj.on = e.target.checked; saveObj(); syncBar(); paintCover();
-      if (obj.on && !obj.seed) openEditor(function () { syncBar(); toast('Designet vises nå bare på objektet.'); });
+      if (obj.on && !obj.seeds.length) openEditor(function () { syncBar(); toast('Designet vises nå bare på objektet.'); });
     });
     w.addEventListener('click', function (e) {
       if (!e.target.closest('[data-bkobj=edit]')) return;
@@ -519,7 +591,7 @@
     syncBar();
   }
   // Nytt bilde: start med standardpunktet igjen
-  document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('[data-bd-file]')) { obj.seed = null; saveObj(); } }, true);
+  document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('[data-bd-file]')) { obj.seeds = []; saveObj(); } }, true);
   function toast(t) {
     var host = q('#designComposer'); if (!host) return;
     var b = document.createElement('div'); b.className = 'bkobj-banner'; b.setAttribute('role', 'status'); b.textContent = t;
@@ -554,10 +626,10 @@
   function paintCover() {
     var bd = backdrop();
     if (!obj.on || !bd) { cover = null; placeCover(); objStatus(''); return; }
-    var sd = seedOf(), key = bd.href.length + bd.href.slice(-40) + sd.fx + sd.fy + obj.tol + ':' + (edits ? edits.ver : 0);
+    var sd = seedsOf(), key = bd.href.length + bd.href.slice(-40) + skey(sd) + obj.tol + ':' + (edits ? edits.ver : 0);
     if (cover && cover.key === key) { placeCover(); return; }
     cover = { key: key, res: null };
-    findCar(bd.href, sd.fx, sd.fy, obj.tol).then(function (res) {
+    findCar(bd.href, sd, obj.tol).then(function (res) {
       if (!cover || cover.key !== key) return;
       cover.res = res; placeCover();
       objStatus(res ? 'Designet vises bare på objektet. Er noe feil, trykk «Juster objektet».' : 'Fant ikke objektet tydelig. Trykk «Juster objektet» og velg det.');
