@@ -223,12 +223,19 @@
     sens.addEventListener('change', function () { pushUndo(); ed.tol = tolOf(+sens.value); edRender(); });
     function pt(e) { var r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; }
     var painting = false, raf = 0;
-    function paint(e) {
-      if (!ed.ph) return;
-      var p = pt(e), W = ed.ph.W, H = ed.ph.H, cx = p.fx * W, cy = p.fy * H, rr = W * (ed.big ? 0.035 : 0.012), v = ed.mode === 'add' ? 1 : 2;
+    var last = null;
+    function dab(cx, cy, rr, v) {
+      var W = ed.ph.W, H = ed.ph.H;
       for (var y = Math.max(0, Math.floor(cy - rr)); y <= Math.min(H - 1, Math.ceil(cy + rr)); y++)
         for (var x = Math.max(0, Math.floor(cx - rr)); x <= Math.min(W - 1, Math.ceil(cx + rr)); x++)
           if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rr * rr) edits.e[y * W + x] = v;
+    }
+    function paint(e, first) {
+      if (!ed.ph) return;
+      var p = pt(e), W = ed.ph.W, H = ed.ph.H, cx = p.fx * W, cy = p.fy * H, rr = W * (ed.big ? 0.035 : 0.012), v = ed.mode === 'add' ? 1 : 2;
+      // Fyll inn mellom punktene, så raske strøk blir sammenhengende
+      if (!first && last) { var dx = cx - last.x, dy = cy - last.y, n = Math.ceil(Math.hypot(dx, dy) / Math.max(1, rr / 2)); for (var k = 1; k < n; k++) dab(last.x + dx * k / n, last.y + dy * k / n, rr, v); }
+      dab(cx, cy, rr, v); last = { x: cx, y: cy };
       edits.ver++;
       if (!raf) raf = requestAnimationFrame(function () { raf = 0; edRender(); });
     }
@@ -245,7 +252,7 @@
         pan = { m: mid(), l: stage.scrollLeft, t: stage.scrollTop }; return;
       }
       if (ed.mode === 'pick') { pushUndo(); ed.seed = pt(e); ed.mode = null; edRender(); return; }
-      painting = true; pushUndo(); paint(e);
+      painting = true; pushUndo(); paint(e, true);
     });
     cv.addEventListener('pointermove', function (e) {
       if (!fingers[e.pointerId]) return;
