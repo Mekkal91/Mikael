@@ -87,3 +87,6 @@
 .bkobj-ed-row input[type=range]{flex:1}
 .bkobj-ed-tools{padding-bottom:max(12px,env(safe-area-inset-bottom))}
 }
+/* Dekorstriper i motivbiblioteket: brede kort, så formen synes */
+#designComposer #dc-library .dc-library-grid button[data-motif-id^="bkstripe-"]{grid-column:span 2}
+#designComposer #dc-library .dc-library-grid button[data-motif-id^="bkstripe-"] svg{width:100%!important;height:56px!important;max-width:none!important}

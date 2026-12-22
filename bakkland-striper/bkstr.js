@@ -644,7 +644,7 @@
       var t = document.createElement('button');
       t.type = 'button'; t.className = 'dc-pro-tile'; t.dataset.proAdd = 'stripes';
       t.innerHTML = ICON + '<span>Striper</span>';
-      t.addEventListener('click', function (e) { e.stopPropagation(); open(); });
+      t.addEventListener('click', function (e) { e.stopPropagation(); openStripeLibrary(q('[data-pro-add=library]', pro)); });
       var lib = q('[data-pro-add=library]', pro); lib ? lib.after(t) : pro.appendChild(t);
     }
     var tools = q('#dc-add-menu .dc-tools');
@@ -652,10 +652,73 @@
       var m = document.createElement('button');
       m.type = 'button'; m.dataset.dc = 'stripes'; m.setAttribute('aria-label', 'Dekorstriper');
       m.innerHTML = ICON + '<span><strong>Dekorstriper</strong><small>Rallystriper, flammer, fartsstriper og mer</small></span><span class="dc-choice-arrow" aria-hidden="true">›</span>';
-      m.addEventListener('click', function (e) { e.stopPropagation(); open(); });
+      m.addEventListener('click', function (e) { e.stopPropagation(); openStripeLibrary(q('[data-dc=library]', tools)); });
       var lb = q('[data-dc=library]', tools); lb ? lb.after(m) : tools.appendChild(m);
     }
   }
+  /* Stripene i motivbiblioteket: egen kategori «Dekorstriper», valgt og lagt til akkurat som motiver.
+     Designverktøyet henter motivene fra window.BakklandMotifLibrary.items hver gang biblioteket åpnes. */
+  var CAT = 'Dekorstriper', LENS = { klor: 60, prikker: 100, ruter: 100, hockey: 120, lyn: 120, pinstripe: 200 };
+  var TAGS = 'stripe striper dekor bil racing rally';
+  function stripeItems() {
+    return S.map(function (sh) {
+      var len = LENS[sh.id] || 150;
+      return { id: 'bkstripe-' + sh.id, name: sh.name, category: CAT, tags: TAGS + ' ' + sh.id, source: sh.make({ c1: '#0d0e11', c2: '#b0000d', len: len * 10, thick: 1, flip: false }), bkLen: len };
+    });
+  }
+  function addStripes(lib) {
+    if (!lib || !Array.isArray(lib.items) || lib.items.some(function (m) { return m.category === CAT; })) return;
+    lib.items.push.apply(lib.items, stripeItems());
+  }
+  (function () {
+    var cur = window.BakklandMotifLibrary;
+    if (cur) { addStripes(cur); return; }
+    try {
+      Object.defineProperty(window, 'BakklandMotifLibrary', {
+        configurable: true, enumerable: true,
+        get: function () { return cur; },
+        set: function (v) { cur = v; addStripes(v); }
+      });
+    } catch (e) {}
+  })();
+  // «Striper»-knappen: åpne motivbiblioteket med bare Dekorstriper valgt
+  function openStripeLibrary(libBtn) {
+    if (!libBtn) return;
+    libBtn.click();
+    var tries = 0;
+    (function pick() {
+      var panel = q('#dc-library'), chip = panel && q('.dc-cat-chips [data-key="c:' + CAT + '"]', panel);
+      if (!panel || panel.hidden || !chip) { if (tries++ < 60) setTimeout(pick, 100); return; }
+      [].forEach.call(panel.querySelectorAll('.dc-cat-chips .dc-chip[aria-pressed=true]'), function (c) { if (c !== chip) c.click(); });
+      if (chip.getAttribute('aria-pressed') !== 'true') q('.dc-cat-chips [data-key="c:' + CAT + '"]', panel).click();
+    })();
+  }
+  // Riktig lengde: verktøyet legger nye motiver inn 6 cm brede; sett bredden til stripens lengde
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#dc-library button[data-motif-id^="bkstripe-"]');
+    if (!b) return;
+    var id = b.dataset.motifId.slice(9), sh = shape(id), len = LENS[id] || 150;
+    var svg = sh.make({ c1: '#0d0e11', c2: '#b0000d', len: len * 10, thick: 1, flip: false }), real = realSize(svg);
+    if (real.w > 300) real = { w: 300, h: real.h * 300 / real.w };
+    var before = document.querySelectorAll('#dc-canvas [data-element]').length, tries = 0;
+    (function wait() {
+      var n = document.querySelectorAll('#dc-canvas [data-element]').length, w = document.getElementById('dc-width');
+      if (n <= before || !w) { if (tries++ < 100) setTimeout(wait, 120); return; }
+      var lock = document.getElementById('dc-proportions');
+      if (lock && !lock.checked) { lock.checked = true; lock.dispatchEvent(new Event('change', { bubbles: true })); }
+      setTimeout(function () {
+        var wi = document.getElementById('dc-width'); if (wi) setNum(wi, real.w);
+        var st = document.getElementById('dc-status');
+        if (st) setTimeout(function () { st.textContent = sh.name + ' er lagt til, ' + cm(sizeOf(svg).w) + ' lang. Flytt den på plass, dra i hjørnene for å endre størrelsen, og velg farger som for andre motiver.'; }, 150);
+      }, 120);
+    })();
+  }, true);
+  // Kategorien først i filterlisten, rett etter «Former og piler»
+  new MutationObserver(function () {
+    var chips = q('#dc-library .dc-cat-chips'), c = chips && q('[data-key="c:' + CAT + '"]', chips);
+    if (c && chips.firstElementChild !== c) { var f = q('[data-key="c:Former og piler"]', chips); if (f !== c.previousElementSibling) { if (f) f.after(c); else chips.prepend(c); } }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   inject(); injectBar();
   var watched = null;
   function watchCanvas() {
