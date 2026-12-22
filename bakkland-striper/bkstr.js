@@ -18,7 +18,13 @@
   var st = { id: S[0].id, c1: '#0d0e11', c2: '#b0000d', len: 150, thick: 1, flip: false };
   var pos = null; // stripens øvre venstre hjørne i forhåndsvisningen (cm), null = standardplass
   // Vis bare på bilen: finner lakken rundt et punkt på bildet (cm) og skjuler resten av stripen
-  var clip = { on: true, seed: null, tol: 30, pick: false };
+  var clip = { on: true, pick: false };
+  // Felles for forhåndsvisningen og lerretet: punktet på objektet (andel av bildet) og følsomheten
+  var OBJ_KEY = 'bkstr-objekt';
+  var obj = (function () { try { return JSON.parse(localStorage.getItem(OBJ_KEY)) || {}; } catch (e) { return {}; } })();
+  obj = { on: !!obj.on, seed: obj.seed || null, tol: obj.tol || 30, pick: false };
+  function saveObj() { try { localStorage.setItem(OBJ_KEY, JSON.stringify({ on: obj.on, seed: obj.seed, tol: obj.tol })); } catch (e) {} }
+  function seedOf() { return obj.seed || { fx: 0.5, fy: 0.56 }; }
   function q(s, r) { return (r || document).querySelector(s); }
   function opts(o) { return { c1: o.c1, c2: o.c2, len: o.len * 10, thick: o.thick, flip: o.flip }; }
   function shape(id) { for (var i = 0; i < S.length; i++) if (S[i].id === id) return S[i]; return S[0]; }
@@ -107,12 +113,16 @@
         var i2 = qu[h++], x2 = i2 % W, nb2 = [x2 > 0 ? i2 - 1 : -1, x2 < W - 1 ? i2 + 1 : -1, i2 - W, i2 + W];
         for (var j3 = 0; j3 < 4; j3++) { var o2 = nb2[j3]; if (o2 >= 0 && o2 < N && !m[o2] && !out[o2]) { out[o2] = 1; qu[t++] = o2; } }
       }
-      var id = g.createImageData(W, H), d = id.data, inside = 0;
-      for (var p = 0; p < N; p++) { var v = out[p] ? 0 : 255; if (v) inside++; d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = v; d[p * 4 + 3] = 255; }
-      g.putImageData(id, 0, 0);
+      var id = g.createImageData(W, H), d = id.data, inside = 0, p;
+      for (p = 0; p < N; p++) { var v = out[p] ? 0 : 255; if (v) inside++; d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = v; d[p * 4 + 3] = 255; }
       var share = inside / N;
       if (area < 0.02 || share > 0.92) return null; // fant ikke noe som ligner en bil
-      return { href: cv.toDataURL('image/png'), share: share };
+      g.putImageData(id, 0, 0);
+      var res = { href: cv.toDataURL('image/png'), share: share };
+      for (p = 0; p < N * 4; p += 4) { d[p] = d[p + 1] = d[p + 2] = 255 - d[p]; }
+      g.putImageData(id, 0, 0);
+      res.inv = cv.toDataURL('image/png'); // hvitt utenfor objektet
+      return res;
     }).catch(function () { return null; }));
   }
 
@@ -131,7 +141,7 @@
       '<div class="bkstr-stage"><svg class="bkstr-prev" xmlns="' + NS + '" role="img" aria-label="Forhåndsvisning på bilen"></svg>' +
       '<p class="bkstr-note" role="status"></p>' +
       '<div class="bkstr-clip" hidden><label class="bkstr-chk"><input type="checkbox" data-c="on"> Vis bare på bilen</label>' +
-      '<button type="button" class="bkstr-pickbtn">Trykk på lakken for å velge bilen</button>' +
+      '<button type="button" class="bkstr-pickbtn">Trykk på bilen for å velge den</button>' +
       '<label class="bkstr-tol">Følsomhet <input type="range" min="10" max="60" step="2" data-c="tol"></label></div></div>' +
       '<div class="bkstr-pick"><p class="bkstr-lbl">1. Velg stripe</p><div class="bkstr-grid" role="radiogroup" aria-label="Velg stripe"></div></div>' +
       '<div class="bkstr-side"><p class="bkstr-lbl">2. Tilpass</p>' +
@@ -160,7 +170,7 @@
     });
     dlg.addEventListener('change', function (e) {
       var c = e.target.dataset.c; if (!c) return;
-      clip[c] = c === 'on' ? e.target.checked : Number(e.target.value);
+      if (c === 'on') clip.on = e.target.checked; else { obj.tol = Number(e.target.value); saveObj(); paintCover(); }
       render();
     });
     dlg.addEventListener('input', function (e) {
@@ -174,8 +184,8 @@
       var bd = backdrop();
       if (clip.pick && bd) {
         var c = pt(e);
-        clip.seed = { fx: (c.x - bd.x) / bd.w, fy: (c.y - bd.y) / bd.h };
-        clip.pick = false; e.preventDefault(); render(); return;
+        obj.seed = { fx: (c.x - bd.x) / bd.w, fy: (c.y - bd.y) / bd.h }; saveObj();
+        clip.pick = false; e.preventDefault(); render(); paintCover(); return;
       }
       if (!layer || !e.target.closest('.bkstr-stripe')) return;
       var p = pt(e), cur = layer.dataset;
@@ -232,22 +242,22 @@
     prev.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
     var body = inner(svg), box = q('.bkstr-clip', dlg);
     box.hidden = !bd;
-    q('[data-c=on]', dlg).checked = clip.on; q('[data-c=tol]', dlg).value = clip.tol;
+    q('[data-c=on]', dlg).checked = clip.on; q('[data-c=tol]', dlg).value = obj.tol;
     q('.bkstr-pickbtn', dlg).setAttribute('aria-pressed', String(clip.pick));
-    q('.bkstr-pickbtn', dlg).textContent = clip.pick ? 'Trykk på lakken i bildet over …' : 'Trykk på lakken for å velge bilen';
+    q('.bkstr-pickbtn', dlg).textContent = clip.pick ? 'Trykk på bilen i bildet over …' : 'Trykk på bilen for å velge den';
     prev.classList.toggle('bkstr-picking', !!(clip.pick && bd));
     if (bd && clip.on) {
       // Stripen svakt over alt, og helt synlig bare der bilen er
       prev.innerHTML = bg + '<defs><mask id="bkstr-m" maskUnits="userSpaceOnUse" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '"><rect x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" fill="#fff"/></mask></defs>' +
         '<g class="bkstr-stripe bkstr-ghost" opacity="0.35">' + body + '</g><g mask="url(#bkstr-m)"><g class="bkstr-stripe">' + body + '</g></g>';
-      var seed = clip.seed || { fx: 0.5, fy: 0.58 }, want = bd.href + seed.fx + seed.fy + clip.tol;
+      var seed = seedOf(), want = bd.href + seed.fx + seed.fy + obj.tol;
       prev.dataset.want = want;
-      findCar(bd.href, seed.fx, seed.fy, clip.tol).then(function (res) {
+      findCar(bd.href, seed.fx, seed.fy, obj.tol).then(function (res) {
         if (prev.dataset.want !== want) return;
         var mk = q('#bkstr-m', prev);
         if (res && mk) mk.innerHTML = '<image href="' + res.href + '" x="' + bd.x + '" y="' + bd.y + '" width="' + bd.w + '" height="' + bd.h + '" preserveAspectRatio="none"/>';
-        q('.bkstr-note', dlg).textContent = res ? 'Stripen vises bare på bilen. Er det feil del som er valgt, trykk på knappen under og så på lakken.'
-          : 'Fant ikke bilen tydelig i bildet. Trykk på knappen under og så på lakken, eller juster følsomheten.';
+        q('.bkstr-note', dlg).textContent = res ? 'Stripen vises bare på bilen. Er feil del valgt, trykk på knappen under og så på bilen.'
+          : 'Fant ikke bilen tydelig i bildet. Trykk på knappen under og så på bilen, eller juster følsomheten.';
       });
     } else {
       prev.innerHTML = bg + '<g class="bkstr-stripe">' + body + '</g>';
@@ -289,8 +299,101 @@
       if (status) status.textContent = s.name + ' er lagt til, ' + cm(sz.w) + ' lang. Flytt den på plass, eller dra i hjørnene for å endre størrelsen.';
     })();
   }
-  function open() { if (!dlg) build(); pos = null; clip.pick = false; render(true); dlg.showModal(); }
+  function open() { if (!dlg) build(); pos = null; clip.pick = false; if (obj.on) clip.on = true; render(true); dlg.showModal(); }
   window.BakklandStripes = { open: open };
+
+  /* «Design bare på objektet»: et valg under Bakgrunnsbilde. Legger en kopi av bakgrunnsbildet over
+     designet, men bare utenfor objektet, så tekst, motiver og striper ser ut til å ligge bare på
+     objektet. Endrer ingenting i selve designet eller bestillingen; det er bare visningen. */
+  var cover = null; // { key, res }
+  function bar() { return q('#designComposer .dc-backdrop-bar'); }
+  function objStatus(t) { var el = q('.bkobj-status'); if (el) el.textContent = t || ''; }
+  function syncBar() {
+    var b = bar(); if (!b) return;
+    var on = q('[data-bkobj=on]', b), pk = q('[data-bkobj=pick]', b), tl = q('[data-bkobj=tol]', b);
+    if (!on) return;
+    on.checked = obj.on; tl.value = obj.tol;
+    pk.setAttribute('aria-pressed', String(obj.pick));
+    pk.textContent = obj.pick ? 'Trykk på objektet i bildet …' : 'Velg objekt i bildet';
+    q('.bkobj-more', b).hidden = !obj.on;
+    var cv = q('#dc-canvas'); if (cv) cv.classList.toggle('bkobj-picking', obj.pick);
+  }
+  function injectBar() {
+    var b = bar(); if (!b || q('[data-bkobj=on]', b)) return;
+    var w = document.createElement('div'); w.className = 'bkobj';
+    w.innerHTML = '<label class="bkobj-chk"><input type="checkbox" data-bkobj="on"> Vis designet bare på objektet</label>' +
+      '<span class="bkobj-more"><button type="button" data-bkobj="pick">Velg objekt i bildet</button>' +
+      '<label>Følsomhet <input type="range" min="10" max="60" step="2" data-bkobj="tol"></label></span>' +
+      '<span class="bkobj-status" role="status"></span>';
+    var hint = q('.dc-bd-hint', b); hint ? b.insertBefore(w, hint) : b.appendChild(w);
+    w.addEventListener('change', function (e) {
+      var k = e.target.dataset.bkobj;
+      if (k === 'on') { obj.on = e.target.checked; obj.pick = false; }
+      if (k === 'tol') obj.tol = Number(e.target.value);
+      saveObj(); syncBar(); paintCover();
+    });
+    w.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-bkobj=pick]')) return;
+      obj.pick = !obj.pick; syncBar();
+      objStatus(obj.pick ? 'Trykk på bilen (eller objektet) i bildet.' : '');
+    });
+    syncBar();
+  }
+  // Nytt bilde: start med standardpunktet igjen
+  document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('[data-bd-file]')) { obj.seed = null; saveObj(); } }, true);
+  // Velg objekt: fang trykket på lerretet før designverktøyet får det
+  document.addEventListener('pointerdown', function (e) {
+    if (!obj.pick) return;
+    var cv = q('#dc-canvas'), img = cv && q('[data-backdrop]', cv);
+    if (!img || !cv.contains(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    var pnt = cv.createSVGPoint(); pnt.x = e.clientX; pnt.y = e.clientY;
+    var c = pnt.matrixTransform(cv.getScreenCTM().inverse());
+    var x = +img.getAttribute('x'), y = +img.getAttribute('y'), w = +img.getAttribute('width'), h = +img.getAttribute('height');
+    if (c.x < x || c.y < y || c.x > x + w || c.y > y + h) return;
+    obj.seed = { fx: (c.x - x) / w, fy: (c.y - y) / h }; obj.pick = false; obj.on = true; saveObj(); syncBar(); paintCover();
+  }, true);
+  ['pointerup', 'click'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (q('#dc-canvas.bkobj-picking') && q('#dc-canvas').contains(e.target)) { e.stopPropagation(); } }, true);
+  });
+  function placeCover() {
+    var cv = q('#dc-canvas'); if (!cv) return;
+    var old = q('[data-bkobj-cover]', cv);
+    var img = obj.on && cover && cover.res && q('[data-backdrop]', cv);
+    if (!img) { if (old) old.remove(); return; }
+    var href = img.getAttribute('href'), a = ['x', 'y', 'width', 'height'].map(function (k) { return img.getAttribute(k); });
+    var key = href.length + href.slice(-40) + a.join(',');
+    if (old && old.dataset.key === key + cover.key) {
+      // Hold dekket rett over det siste elementet, under markeringen
+      var els = cv.querySelectorAll('[data-element]'), last = els[els.length - 1];
+      if (last && old.previousElementSibling !== last) last.after(old);
+      return;
+    }
+    if (old) old.remove();
+    var g = placeCover.node && placeCover.node.dataset.key === key + cover.key ? placeCover.node : null;
+    if (!g) {
+    g = placeCover.node = document.createElementNS(NS, 'g');
+    g.setAttribute('data-workspace-ui', 'true'); g.setAttribute('pointer-events', 'none'); g.setAttribute('data-bkobj-cover', '');
+    g.dataset.key = key + cover.key;
+    var at = 'x="' + a[0] + '" y="' + a[1] + '" width="' + a[2] + '" height="' + a[3] + '" preserveAspectRatio="none"';
+    g.innerHTML = '<defs><mask id="bkobj-m" maskUnits="userSpaceOnUse" ' + at.replace(' preserveAspectRatio="none"', '') + '><image href="' + cover.res.inv + '" ' + at + '/></mask></defs>' +
+      '<image href="' + href.replace(/"/g, '&quot;') + '" ' + at + ' mask="url(#bkobj-m)"/>';
+    }
+    var els2 = cv.querySelectorAll('[data-element]'), last2 = els2[els2.length - 1];
+    if (last2) last2.after(g); else { var bdn = q('[data-backdrop]', cv); bdn.after(g); }
+  }
+  function paintCover() {
+    var bd = backdrop();
+    if (!obj.on || !bd) { cover = null; placeCover(); objStatus(''); return; }
+    var sd = seedOf(), key = bd.href.length + bd.href.slice(-40) + sd.fx + sd.fy + obj.tol;
+    if (cover && cover.key === key) { placeCover(); return; }
+    cover = { key: key, res: null };
+    findCar(bd.href, sd.fx, sd.fy, obj.tol).then(function (res) {
+      if (!cover || cover.key !== key) return;
+      cover.res = res; placeCover();
+      objStatus(res ? 'Designet vises bare på objektet. Feil del? Trykk «Velg objekt i bildet».' : 'Fant ikke objektet tydelig. Trykk «Velg objekt i bildet» og så på objektet, eller juster følsomheten.');
+    });
+  }
 
   // Knappene: «Legg til»-panelet på PC (.dc-pro-add) og «Legg til»-menyen på telefon (#dc-add-menu .dc-tools)
   var ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 16 9 8h12l-6 8z"/><path d="M3 20h18"/></svg>';
@@ -312,11 +415,19 @@
       var lb = q('[data-dc=library]', tools); lb ? lb.after(m) : tools.appendChild(m);
     }
   }
-  inject();
+  inject(); injectBar();
+  var watched = null;
+  function watchCanvas() {
+    var cv = q('#dc-canvas'); if (!cv || cv === watched) return;
+    watched = cv;
+    new MutationObserver(function () { if (obj.on) { if (cover && cover.res) placeCover(); else paintCover(); } }).observe(cv, { childList: true });
+    if (obj.on) paintCover();
+  }
+  watchCanvas();
   var queued = false;
   new MutationObserver(function () {
     if (queued) return; queued = true;
-    requestAnimationFrame(function () { queued = false; if (q('#designComposer') && (!q('[data-pro-add=stripes]') || !q('[data-dc=stripes]'))) inject(); });
+    requestAnimationFrame(function () { queued = false; if (q('#designComposer') && (!q('[data-pro-add=stripes]') || !q('[data-dc=stripes]'))) inject(); injectBar(); watchCanvas(); });
   })
     .observe(document.documentElement, { childList: true, subtree: true });
 })();

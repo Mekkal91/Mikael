@@ -54,3 +54,11 @@
 .bkstr-tol{display:flex;align-items:center;gap:8px}
 .bkstr-tol input{width:120px}
 .bkstr-prev.bkstr-picking{cursor:crosshair;outline:3px solid #173d73;outline-offset:-3px}
+#designComposer .bkobj{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;flex-basis:100%}
+#designComposer .bkobj-chk{font-weight:650}
+#designComposer .bkobj-more{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+#designComposer .bkobj-more[hidden]{display:none}
+#designComposer .bkobj [data-bkobj=pick][aria-pressed=true]{background:#173d73;border-color:#173d73;color:#fff}
+#designComposer .bkobj-status{flex-basis:100%;font-size:12px;color:#56707f}
+#designComposer .bkobj-status:empty{display:none}
+#dc-canvas.bkobj-picking{cursor:crosshair!important;outline:3px solid #173d73;outline-offset:-3px}
