@@ -46,3 +46,11 @@
 .bkstr-size{flex-basis:100%}
 .bkstr-foot button{flex:1}
 }
+.bkstr-clip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:6px;font-size:13px}
+.bkstr-clip[hidden]{display:none}
+.bkstr-clip label{font-weight:650}
+.bkstr-pickbtn{min-height:34px;padding:0 12px;border:1px solid #c7d2dc;border-radius:8px;background:#fff;color:#203c50;font:600 13px system-ui;cursor:pointer}
+.bkstr-pickbtn[aria-pressed=true]{background:#173d73;border-color:#173d73;color:#fff}
+.bkstr-tol{display:flex;align-items:center;gap:8px}
+.bkstr-tol input{width:120px}
+.bkstr-prev.bkstr-picking{cursor:crosshair;outline:3px solid #173d73;outline-offset:-3px}
