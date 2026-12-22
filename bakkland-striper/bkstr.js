@@ -366,14 +366,19 @@
     var cv = q('#dc-canvas'), img = cv && q('[data-backdrop]', cv);
     if (!img || !cv.contains(e.target)) return;
     e.preventDefault(); e.stopPropagation();
+    swallow = Date.now() + 700; // svelg også slipp og klikk, så markeringen i designet står
     var pnt = cv.createSVGPoint(); pnt.x = e.clientX; pnt.y = e.clientY;
     var c = pnt.matrixTransform(cv.getScreenCTM().inverse());
     var x = +img.getAttribute('x'), y = +img.getAttribute('y'), w = +img.getAttribute('width'), h = +img.getAttribute('height');
     if (c.x < x || c.y < y || c.x > x + w || c.y > y + h) return;
     obj.seed = { fx: (c.x - x) / w, fy: (c.y - y) / h }; obj.pick = false; obj.on = true; saveObj(); syncBar(); pickBanner(); paintCover(); toast('Objektet er valgt. Designet vises nå bare på det.');
   }, true);
-  ['pointerup', 'click'].forEach(function (t) {
-    document.addEventListener(t, function (e) { if (q('#dc-canvas.bkobj-picking') && q('#dc-canvas').contains(e.target)) { e.stopPropagation(); } }, true);
+  var swallow = 0;
+  ['pointerup', 'click', 'mouseup', 'touchend'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      var cv = q('#dc-canvas');
+      if (cv && cv.contains(e.target) && (cv.classList.contains('bkobj-picking') || Date.now() < swallow)) { e.stopPropagation(); if (t === 'click') swallow = 0; }
+    }, true);
   });
   // Melding over lerretet mens man velger objekt, med «Avbryt»
   function pickBanner() {
