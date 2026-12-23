@@ -208,15 +208,15 @@
   });
   // 19 Tribal: buet hovedform med spisse torner som sveiper bakover
   add('tribal', 'Tribal', function (o) {
-    var L = o.len, k = o.thick, H = 320 * k, mid = H * 0.55, d = '', N = 50, main = [];
+    var L = o.len, k = o.thick, H = 320 * k, mid = H * 0.55, d = '', sp = '', N = 50, main = [];
     for (var i = 0; i <= N; i++) { var f = i / N; main.push([f * L, mid - Math.sin(f * Math.PI * 1.5) * H * 0.12]); }
     d += band(main, function (f) { return H * 0.26 * Math.sin(Math.PI * Math.pow(f, 0.8)) + 2 * k; });
     for (var j = 0; j < 7; j++) {
       var f0 = 0.12 + j * 0.12, p0 = main[Math.round(f0 * N)], up = j % 2 ? 1 : -1, len = L * (0.16 - j * 0.012), pts = [];
       for (var m = 0; m <= 20; m++) { var t = m / 20; pts.push([p0[0] + t * len, p0[1] + up * (H * 0.4) * Math.sin(t * Math.PI * 0.6) * (1 - j * 0.04)]); }
-      d += '"/><path fill="' + o.c1 + '" d="' + band(pts, function (t) { return H * 0.1 * Math.pow(1 - t, 1.1); });
+      sp += P(band(pts, function (t) { return H * 0.1 * Math.pow(1 - t, 1.1); }), o.c1);
     }
-    var b = P(d, o.c1);
+    var b = P(d, o.c1) + sp;
     if (o.c2 !== o.c1) b += P(band(main.slice(4, N - 4), function (f) { return 9 * k * Math.sin(Math.PI * f); }), o.c2);
     return svg(L, H, b, o);
   });
@@ -237,16 +237,16 @@
   });
   // 21 Malingsprut: store klatter, dråper og sprut
   add('splatter', 'Malingsprut', function (o) {
-    var L = o.len, k = o.thick, H = L * 0.55, rnd = rng(5), d1 = '', d2 = '', c = [L * 0.4, H * 0.5];
-    d1 += blob(c[0], c[1], H * 0.28, rnd, 18, 1.35);
-    for (var i = 0; i < 26; i++) {
-      var a = rnd() * Math.PI * 2, dist = H * (0.3 + rnd() * 0.45), rad = H * (0.012 + rnd() * 0.045) * (1.2 - dist / H);
+    var L = o.len, k = o.thick, H = L * 0.55, rnd = rng(5), d1 = '', d2 = '', sp = '', c = [L * 0.4, H * 0.5];
+    d1 += blob(c[0], c[1], H * 0.3, rnd, 30, 1.45) + blob(c[0] - H * 0.12, c[1] + H * 0.06, H * 0.2, rnd, 14) + blob(c[0] + H * 0.1, c[1] - H * 0.08, H * 0.18, rnd, 14);
+    for (var i = 0; i < 40; i++) {
+      var a = rnd() * Math.PI * 2, dist = H * (0.3 + rnd() * 0.45), rad = H * (0.015 + rnd() * 0.05) * (1.25 - dist / H);
       var x = c[0] + Math.cos(a) * dist * 1.5, y = c[1] + Math.sin(a) * dist * 0.62;
       if (x < rad || x > L - rad || y < rad || y > H - rad) continue;
       var dd = blob(x, y, rad, rnd, 7); if (i % 3 === 2) d2 += dd; else d1 += dd;
     }
-    for (var s = 0; s < 3; s++) { var x0 = c[0] + H * 0.25 + s * H * 0.12, y0 = c[1] + (s - 1) * H * 0.1; d1 += '"/>' + '<path fill="' + o.c1 + '" d="' + band([[x0, y0], [x0 + H * 0.35, y0 + (s - 1) * H * 0.05], [x0 + H * 0.6 - s * H * 0.08, y0 + (s - 1) * H * 0.09]], function (f) { return H * 0.05 * (1 - f) + 1; }); }
-    return svg(L, H, P(d1, o.c1) + (d2 ? P(d2, o.c2) : ''), o);
+    for (var s = 0; s < 3; s++) { var x0 = c[0] + H * 0.12 + s * H * 0.06, y0 = c[1] + (s - 1) * H * 0.1; sp += P(band([[x0, y0], [x0 + H * 0.35, y0 + (s - 1) * H * 0.05], [x0 + H * 0.6 - s * H * 0.08, y0 + (s - 1) * H * 0.09]], function (f) { return H * 0.05 * (1 - f) + 1; }), o.c1); }
+    return svg(L, H, P(d1, o.c1) + sp + (d2 ? P(d2, o.c2) : ''), o);
   });
   // 22 Startnummer-rundel: rund plate med ring, til racingnummer
   add('startnr', 'Startnummer-rundel', function (o) {
@@ -257,7 +257,7 @@
   });
   // 23 Flaggstripe i norske farger, med bølge og skrå ende
   add('flagg', 'Flaggstripe (Norge)', function (o) {
-    var L = o.len, k = o.thick, unit = 14 * k, Hb = 16 * unit, amp = 18 * k, N = 60, bands = [[0, 6, '#ba0c2f'], [6, 7, '#ffffff'], [7, 9, '#00205b'], [9, 10, '#ffffff'], [10, 16, '#ba0c2f']], b = '';
+    var L = o.len, k = o.thick, unit = 14 * k, Hb = 16 * unit, amp = 18 * k, N = 60, bands = [[0, 6, '#b0000d'], [6, 7, '#e6e9ee'], [7, 9, '#1b2e5d'], [9, 10, '#e6e9ee'], [10, 16, '#b0000d']], b = '';
     var yOf = function (x, u) { return amp + u * unit + amp * Math.sin(x / L * Math.PI * 3); }, cut = Hb * 0.9;
     bands.forEach(function (bd) {
       var top = [], bot = [];
