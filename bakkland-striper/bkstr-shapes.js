@@ -281,5 +281,108 @@
     return svg(L, H, b, o);
   });
 
+  // Glatter en polylinje (Catmull-Rom) og gir tette punkter, mål i andeler × (W, H)
+  function smooth(pts, W, H, per) {
+    var out = [], P0 = pts.map(function (q) { return [q[0] * W, q[1] * H]; });
+    for (var i = 0; i < P0.length - 1; i++) {
+      var a = P0[Math.max(0, i - 1)], b = P0[i], c = P0[i + 1], d = P0[Math.min(P0.length - 1, i + 2)];
+      for (var t = 0; t < 1; t += 1 / (per || 8)) {
+        var t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map(function (j) { return 0.5 * (2 * b[j] + (-a[j] + c[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t2 + (-a[j] + 3 * b[j] - 3 * c[j] + d[j]) * t3); }));
+      }
+    }
+    out.push(P0[P0.length - 1]); return out;
+  }
+  // Penselstrøk: tykkest på midten, spiss i endene
+  function brush(pts, W, H, w, pw) { return band(smooth(pts, W, H), function (f) { return w * Math.pow(Math.sin(Math.PI * f), pw || 0.45) + 0.5; }); }
+
+  // 25 Fjell, penselstrøk: to fjellrygger tegnet med tykke, spisse strøk og skygge under toppene
+  add('fjellpensel', 'Fjell, penselstrøk', function (o) {
+    var W = o.len, H = W * 0.36, k = o.thick, w = 30 * k * W / 1500, d = '';
+    d += brush([[0.01, 0.98], [0.12, 0.8], [0.22, 0.52], [0.3, 0.25], [0.36, 0.07], [0.41, 0.06], [0.47, 0.3], [0.55, 0.62], [0.63, 0.97]], W, H, w);
+    d += brush([[0.5, 0.75], [0.58, 0.48], [0.66, 0.2], [0.7, 0.3], [0.73, 0.26], [0.79, 0.22], [0.85, 0.5], [0.92, 0.8], [0.99, 0.98]], W, H, w * 0.9);
+    d += brush([[0.4, 0.09], [0.42, 0.25], [0.46, 0.38], [0.45, 0.5]], W, H, w * 1.3, 0.8);
+    d += brush([[0.79, 0.24], [0.8, 0.42], [0.85, 0.62], [0.9, 0.8]], W, H, w * 0.8, 0.8);
+    d += brush([[0.14, 0.78], [0.18, 0.8], [0.2, 0.9]], W, H, w * 0.8, 0.8);
+    return svg(W, H, P(d, o.c1), o);
+  });
+  // 26 Fjell med skog: fjellkontur, trerekke og bakke-strøk
+  add('fjellskog', 'Fjell med skog', function (o) {
+    var W = o.len, H = W * 0.36, k = o.thick, w = 24 * k * W / 1500, d = '', rnd = rng(9);
+    d += brush([[0.08, 0.7], [0.2, 0.55], [0.28, 0.42], [0.33, 0.35], [0.38, 0.43], [0.43, 0.36], [0.5, 0.18], [0.55, 0.08], [0.6, 0.16], [0.66, 0.32], [0.72, 0.4], [0.78, 0.36], [0.84, 0.48], [0.94, 0.68]], W, H, w, 0.3);
+    d += brush([[0.55, 0.1], [0.53, 0.28], [0.5, 0.4], [0.46, 0.55]], W, H, w * 1.2, 0.7);
+    d += brush([[0.6, 0.18], [0.63, 0.35], [0.68, 0.5], [0.7, 0.62]], W, H, w * 0.9, 0.7);
+    d += brush([[0.33, 0.37], [0.35, 0.48], [0.31, 0.58]], W, H, w * 0.8, 0.7);
+    d += brush([[0.79, 0.38], [0.81, 0.5], [0.86, 0.6]], W, H, w * 0.8, 0.7);
+    // trær i grupper
+    [[0.24, 0.4, 9], [0.47, 0.64, 10], [0.7, 0.8, 7]].forEach(function (g) {
+      for (var i = 0; i < g[2]; i++) {
+        var x = W * (g[0] + (g[1] - g[0]) * (i + rnd() * 0.5) / g[2]), th = H * (0.07 + rnd() * 0.08) * (1 - Math.abs(i / g[2] - 0.5)), tw = th * 0.32, y = H * 0.8;
+        d += poly([[x, y - th], [x + tw * 0.5, y - th * 0.45], [x + tw * 0.3, y - th * 0.45], [x + tw * 0.65, y], [x - tw * 0.65, y], [x - tw * 0.3, y - th * 0.45], [x - tw * 0.5, y - th * 0.45]]);
+      }
+    });
+    d += brush([[0.02, 0.86], [0.3, 0.81], [0.6, 0.8], [0.92, 0.84]], W, H, w * 1.3, 0.35);
+    d += brush([[0.08, 0.92], [0.35, 0.88], [0.62, 0.9]], W, H, w, 0.4);
+    d += brush([[0.42, 0.96], [0.66, 0.93], [0.88, 0.95]], W, H, w * 0.8, 0.4);
+    return svg(W, H, P(d, o.c1), o);
+  });
+  // 27 Fjelltopper: tre spisse topper, fylt, med lyse snøfelt skåret ut
+  add('fjelltopper', 'Fjelltopper', function (o) {
+    var W = o.len, H = W * 0.3, rnd = rng(21), peaks = [[0.24, 0.22, 0.22], [0.48, 0.02, 0.26], [0.74, 0.15, 0.24]], sky = [], N = 240, holes = '';
+    for (var i = 0; i <= N; i++) {
+      var f = i / N, y = 1;
+      peaks.forEach(function (pk) { var dx = Math.abs(f - pk[0]) / pk[2]; if (dx < 1) y = Math.min(y, pk[1] + (1 - pk[1]) * dx); });
+      sky.push([f * W, y * H]);
+    }
+    var outline = poly(sky.concat([[W, H], [0, H]]));
+    peaks.forEach(function (pk) {
+      var tx = pk[0] * W, ty = pk[1] * H, h = (1 - pk[1]) * H, hw = pk[2] * W, pts = [[tx + hw * 0.02, ty + h * 0.05]];
+      // snø på venstre side: tagget kant nedover
+      for (var j = 1; j <= 6; j++) { var f = j / 6; pts.push([tx - hw * f * 0.42 + (j % 2 ? hw * 0.06 : 0), ty + h * (0.05 + f * 0.48) + (j % 2 ? -h * 0.04 : 0)]); }
+      for (var m = 5; m >= 1; m--) { var g = m / 6; pts.push([tx - hw * g * 0.12 + (m % 2 ? hw * 0.05 : -hw * 0.03) * rnd(), ty + h * (0.1 + g * 0.5)]); }
+      holes += poly(pts);
+      var p2 = [[tx + hw * 0.06, ty + h * 0.12]];
+      for (var q = 1; q <= 5; q++) { var e = q / 5; p2.push([tx + hw * (0.06 + e * 0.32) + (q % 2 ? hw * 0.05 : 0), ty + h * (0.12 + e * 0.55)]); }
+      p2.push([tx + hw * 0.16, ty + h * 0.5], [tx + hw * 0.1, ty + h * 0.3]);
+      holes += poly(p2);
+    });
+    return svg(W, H, '<path fill-rule="evenodd" d="' + outline + holes + '" fill="' + o.c1 + '"/>', o);
+  });
+  // 28 Sidestripe med fade: smal linje øverst og skrå blokker som blir smalere fremover
+  add('mfade', 'Sidestripe med fade', function (o) {
+    var L = o.len, k = o.thick, top = 10 * k, g = 8 * k, h = 52 * k, H = top + g + h, sk = h * 0.45, d = R(0, 0, L, top, o.c1), x = L, w = L * 0.36, gap = 9 * k, b = '';
+    b += poly([[x - w, top + g], [x, top + g], [x - sk, H], [x - w - sk, H]]); x -= w + gap; w = L * 0.075;
+    while (x > sk + 4 * k && w > 3 * k) { b += poly([[x - w, top + g], [x, top + g], [x - sk, H], [x - w - sk, H]]); x -= w + gap * (0.6 + w / (L * 0.075) * 0.4); w *= 0.8; }
+    return svg(L, H, d + P(b, o.c1), o);
+  });
+  // 29 Sidestripe med skråkutt: bred stripe med skrå hakk som stikker opp bak, og smal linje under
+  add('mkutt', 'Sidestripe med skråkutt', function (o) {
+    var L = o.len, k = o.thick, t = 26 * k, h = 50 * k, g = 10 * k, line = 12 * k, H = t + h + g + line, sk = (t + h) * 0.7, n = 5, seg = L * 0.05, gap = 16 * k, x0 = L * 0.6, d = '';
+    d += poly([[0, t], [L - sk * 0.6, t], [L - sk * 0.6 - h * 0.7, t + h], [0, t + h]]);
+    for (var i = 0; i < n; i++) {
+      var x = x0 + i * (seg + gap), w = seg * (1 - i * 0.1);
+      d += poly([[x + sk * 0.4, 0], [x + sk * 0.4 + w, 0], [x + w, t + 2 * k], [x, t + 2 * k]]);
+    }
+    d += poly([[0, t + h + g], [L - line, t + h + g], [L - line * 2.2, H], [0, H]]);
+    return svg(L, H, P(d, o.c1), o);
+  });
+  // 30 Racing-splinter: skarpe, skrå splinter i lag (passer bak på dørene)
+  add('splinter', 'Racing-splinter', function (o) {
+    var L = o.len, H = L * 0.3, rnd = rng(17), a = -0.22, ca = Math.cos(a), sa = Math.sin(a), d1 = '', d2 = '', d3 = '';
+    function rot(x, y, ox, oy) { return [ox + x * ca - y * sa, oy + x * sa + y * ca]; }
+    function shard(ox, oy, len, w) {
+      var n = 3 + Math.floor(rnd() * 3), top = [[0, 0]], bot = [];
+      for (var i = 1; i <= n; i++) { var f = i / n; top.push([len * (f - 0.08), -w * (0.6 + 0.4 * Math.sin(f * 3)) * (1 - f * 0.7)]); top.push([len * f, -w * 0.25 * (1 - f)]); }
+      for (var j = n; j >= 1; j--) { var e = j / n; bot.push([len * e * 0.9 - len * 0.05, w * 0.35 * (1 - e) + (j % 2 ? w * 0.15 : 0)]); }
+      return poly(top.concat(bot).map(function (q) { return rot(q[0], q[1], ox, oy); }));
+    }
+    // stort hovedfelt fra venstre som spisser seg ut
+    d1 += poly([[0, H * 0.62], [L * 0.3, H * 0.3], [L * 0.55, H * 0.08], [L * 0.42, H * 0.3], [L * 0.68, H * 0.2], [L * 0.4, H * 0.48], [L * 0.22, H * 0.7], [0, H * 0.98]]);
+    for (var i = 0; i < 9; i++) d1 += shard(L * (0.25 + rnd() * 0.45), H * (0.55 + rnd() * 0.4), L * (0.25 + rnd() * 0.3), H * (0.05 + rnd() * 0.06));
+    for (var j = 0; j < 6; j++) d2 += shard(L * (0.2 + rnd() * 0.5), H * (0.6 + rnd() * 0.35), L * (0.2 + rnd() * 0.3), H * (0.03 + rnd() * 0.05));
+    for (var m = 0; m < 5; m++) d3 += shard(L * (0.35 + rnd() * 0.4), H * (0.5 + rnd() * 0.4), L * (0.15 + rnd() * 0.25), H * (0.02 + rnd() * 0.03));
+    return svg(L, H, P(d1, o.c1) + P(d2, o.c2) + P(d3, '#9da3a9'), o);
+  });
+
   G.BKStripes = S;
 })(typeof window !== 'undefined' ? window : globalThis);
