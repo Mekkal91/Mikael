@@ -2,13 +2,13 @@
 /**
  * Plugin Name: Bakkland dekorstriper
  * Description: Dekorstriper i designverktøyets motivbibliotek (kategori «Dekorstriper»): rallystriper, flammer, fartsstriper, lyn og mer. Også valget «Vis designet bare på objektet» under Bakgrunnsbilde.
- * Version: 1.9.0
+ * Version: 1.9.1
  * Author: Bakkland Multiservice
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) exit;
 
-define('BKSTR_VER', '1.9.0');
+define('BKSTR_VER', '1.9.1');
 
 /** Synlig for alle kunder når innstillingen er på. Til da bare for administratorer. */
 function bkstr_can_see() { return (bool) get_option('bkstr_public', false) || current_user_can('manage_options'); }

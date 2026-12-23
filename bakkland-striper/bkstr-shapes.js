@@ -381,7 +381,7 @@
     for (var i = 0; i < 9; i++) d1 += shard(L * (0.25 + rnd() * 0.45), H * (0.55 + rnd() * 0.4), L * (0.25 + rnd() * 0.3), H * (0.05 + rnd() * 0.06));
     for (var j = 0; j < 6; j++) d2 += shard(L * (0.2 + rnd() * 0.5), H * (0.6 + rnd() * 0.35), L * (0.2 + rnd() * 0.3), H * (0.03 + rnd() * 0.05));
     for (var m = 0; m < 5; m++) d3 += shard(L * (0.35 + rnd() * 0.4), H * (0.5 + rnd() * 0.4), L * (0.15 + rnd() * 0.25), H * (0.02 + rnd() * 0.03));
-    return svg(L, H, P(d1, o.c1) + P(d2, o.c2) + P(d3, '#9da3a9'), o);
+    return svg(L, H, P(d1, o.c1) + P(d2, o.c2) + P(d3, '#4b4c4c'), o);
   });
 
   G.BKStripes = S;
