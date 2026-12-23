@@ -142,5 +142,144 @@
     return svg(L, h, b, o);
   });
 
+  /* Hjelpere for de nye mønstrene */
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function poly(pts) { return 'M' + pts.map(function (q) { return r(q[0]) + ' ' + r(q[1]); }).join('L') + 'Z'; }
+  // Bånd langs en midtlinje med bredde per punkt (spisse ender når bredden er 0)
+  function band(pts, ws) {
+    var L1 = [], R1 = [], n = pts.length;
+    for (var i = 0; i < n; i++) {
+      var a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], m = Math.hypot(dx, dy) || 1;
+      var nx = -dy / m, ny = dx / m, w = (typeof ws === 'function' ? ws(i / (n - 1)) : ws) / 2;
+      L1.push([pts[i][0] + nx * w, pts[i][1] + ny * w]); R1.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
+    }
+    return poly(L1.concat(R1.reverse()));
+  }
+  // Uregelmessig klatt rundt et punkt (glatt kant med kvadratiske kurver)
+  function blob(cx, cy, rad, rnd, n, spike, sy, box) {
+    var pts = [];
+    for (var i = 0; i < n; i++) { var a = i / n * Math.PI * 2, rr = rad * (0.7 + rnd() * 0.5) * (spike && i % 2 ? spike : 1); var px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr * (sy || 1); if (box) { px = Math.max(box[0], Math.min(box[2], px)); py = Math.max(box[1], Math.min(box[3], py)); } pts.push([px, py]); }
+    var mid = function (p, q) { return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }, m0 = mid(pts[n - 1], pts[0]), d = 'M' + r(m0[0]) + ' ' + r(m0[1]);
+    for (var j = 0; j < n; j++) { var m = mid(pts[j], pts[(j + 1) % n]); d += 'Q' + r(pts[j][0]) + ' ' + r(pts[j][1]) + ' ' + r(m[0]) + ' ' + r(m[1]); }
+    return d + 'Z';
+  }
+
+  // 15 Panserstriper: to brede striper med spiss foran og kantlinje rundt
+  add('panser', 'Panserstriper', function (o) {
+    var L = o.len, k = o.thick, w = 110 * k, gap = 50 * k, e = 9 * k, g = 7 * k, tip = 90 * k, H = 2 * w + gap + 2 * (e + g), b1 = '', b2 = '';
+    function st(y0, ww, x0, x1, t) { return poly([[x0, y0], [x1 - t, y0], [x1, y0 + ww / 2], [x1 - t, y0 + ww], [x0, y0 + ww]]); }
+    [0, w + gap].forEach(function (dy) {
+      var y = e + g + dy, outer = st(y - g - e, w + 2 * (g + e), 0, L, tip + (g + e) * 0.6), inner = st(y - g, w + 2 * g, 0, L - e * 1.2, tip + g * 0.6);
+      b2 += outer + inner; b1 += st(y, w, 0, L - (e + g) * 1.4, tip);
+    });
+    return svg(L, H, '<path fill-rule="evenodd" d="' + b2 + '" fill="' + o.c2 + '"/>' + P(b1, o.c1), o);
+  });
+  // 16 Sidestripe nederst: smal stripe langs dørene som sveiper opp bak
+  add('nedre', 'Sidestripe nederst', function (o) {
+    var L = o.len, k = o.thick, t = 34 * k, H = 260 * k, R0 = 200 * k, pts = [], pts2 = [], N = 60;
+    for (var i = 0; i <= N; i++) {
+      var f = i / N, x = f * L, y = H - t / 2, rise = Math.max(0, (x - (L - R0 * 1.6)) / (R0 * 1.6));
+      y -= (H - t) * Math.pow(rise, 2.2); pts.push([x - Math.pow(rise, 3) * R0 * 0.25, y]);
+      pts2.push([x * 0.985, y + t * 0.95]);
+    }
+    var b = P(band(pts, function (f) { return t * (f > 0.97 ? 1 - (f - 0.97) / 0.03 * 0.6 : 1); }), o.c1);
+    if (o.c2 !== o.c1) b += P(band(pts2.slice(0, Math.round(N * 0.86)), function (f) { return 10 * k * (f > 0.9 ? (1 - f) / 0.1 : 1); }), o.c2);
+    return svg(L, H + t, b, o);
+  });
+  // 17 Halvtone-ruter: ruter (diamanter) som blir mindre bakover
+  add('halvtone', 'Halvtone-ruter', function (o) {
+    var L = o.len, k = o.thick, s = 34 * k, rows = 7, cols = Math.floor(L / s), d = '';
+    for (var c = 0; c < cols; c++) for (var y = 0; y < rows; y++) {
+      var h = s * 0.42 * Math.pow(1 - c / cols, 1.1); if (h < 2 * k) continue;
+      var cx = c * s + s / 2 + (y % 2) * s / 2, cy = y * s / 2 + s / 2;
+      d += poly([[cx, cy - h], [cx + h, cy], [cx, cy + h], [cx - h, cy]]);
+    }
+    return svg(cols * s + s, rows * s / 2 + s / 2, P(d, o.c1), o);
+  });
+  // 18 Kamuflasje: felt med klatter i to farger
+  add('kamo', 'Kamuflasje', function (o) {
+    var L = o.len, k = o.thick, H = 360 * k, rnd = rng(7), d1 = '', d2 = '', s = 120 * k;
+    for (var x = s * 0.3; x < L; x += s * 0.75) for (var y = s * 0.2; y < H + s * 0.3; y += s * 0.7) {
+      var cx = x + (rnd() - 0.5) * s * 0.6, cy = y + (rnd() - 0.5) * s * 0.5, rx = s * (0.45 + rnd() * 0.35), ry = rx * (0.45 + rnd() * 0.3);
+      if (rnd() < 0.3) continue;
+      var dd = blob(cx, cy, rx, rnd, 10, null, ry / rx, [0, 0, L, H]); if (rnd() < 0.5) d1 += dd; else d2 += dd;
+    }
+    return svg(L, H, P(d1, o.c1) + P(d2, o.c2 !== o.c1 ? o.c2 : o.c1), o);
+  });
+  // 19 Tribal: buet hovedform med spisse torner som sveiper bakover
+  add('tribal', 'Tribal', function (o) {
+    var L = o.len, k = o.thick, H = 320 * k, mid = H * 0.55, d = '', N = 50, main = [];
+    for (var i = 0; i <= N; i++) { var f = i / N; main.push([f * L, mid - Math.sin(f * Math.PI * 1.5) * H * 0.12]); }
+    d += band(main, function (f) { return H * 0.26 * Math.sin(Math.PI * Math.pow(f, 0.8)) + 2 * k; });
+    for (var j = 0; j < 7; j++) {
+      var f0 = 0.12 + j * 0.12, p0 = main[Math.round(f0 * N)], up = j % 2 ? 1 : -1, len = L * (0.16 - j * 0.012), pts = [];
+      for (var m = 0; m <= 20; m++) { var t = m / 20; pts.push([p0[0] + t * len, p0[1] + up * (H * 0.4) * Math.sin(t * Math.PI * 0.6) * (1 - j * 0.04)]); }
+      d += '"/><path fill="' + o.c1 + '" d="' + band(pts, function (t) { return H * 0.1 * Math.pow(1 - t, 1.1); });
+    }
+    var b = P(d, o.c1);
+    if (o.c2 !== o.c1) b += P(band(main.slice(4, N - 4), function (f) { return 9 * k * Math.sin(Math.PI * f); }), o.c2);
+    return svg(L, H, b, o);
+  });
+  // 20 Knust glass: tett felt foran som brytes opp i trekanter bakover
+  add('knust', 'Knust glass', function (o) {
+    var L = o.len, k = o.thick, H = 220 * k, rnd = rng(11), solid = L * 0.25, s = 55 * k, d = '', rows = Math.round(H / s), sh = H / rows;
+    d += poly([[0, 0], [solid, 0], [solid - sh * 0.4, H], [0, H]]);
+    for (var x = solid - sh * 0.4; x < L - s * 0.5; x += s) for (var y = 0; y < rows; y++) {
+      var f = (x - solid) / (L - solid), keep = 1 - f * 1.05;
+      var a = [x, y * sh], b = [x + s, y * sh], c = [x + s, (y + 1) * sh], e = [x, (y + 1) * sh], j = function (q) { return [q[0] + (rnd() - 0.5) * s * 0.25, Math.min(H, Math.max(0, q[1] + (rnd() - 0.5) * sh * 0.25))]; };
+      [[a, b, e], [b, c, e]].forEach(function (tri) {
+        if (rnd() > keep) return;
+        var T = tri.map(j), cx = (T[0][0] + T[1][0] + T[2][0]) / 3, cy = (T[0][1] + T[1][1] + T[2][1]) / 3, sc = 0.85 - f * 0.35;
+        d += poly(T.map(function (q) { return [cx + (q[0] - cx) * sc, cy + (q[1] - cy) * sc]; }));
+      });
+    }
+    return svg(L, H, P(d, o.c1), o);
+  });
+  // 21 Malingsprut: store klatter, dråper og sprut
+  add('splatter', 'Malingsprut', function (o) {
+    var L = o.len, k = o.thick, H = L * 0.55, rnd = rng(5), d1 = '', d2 = '', c = [L * 0.4, H * 0.5];
+    d1 += blob(c[0], c[1], H * 0.28, rnd, 18, 1.35);
+    for (var i = 0; i < 26; i++) {
+      var a = rnd() * Math.PI * 2, dist = H * (0.3 + rnd() * 0.45), rad = H * (0.012 + rnd() * 0.045) * (1.2 - dist / H);
+      var x = c[0] + Math.cos(a) * dist * 1.5, y = c[1] + Math.sin(a) * dist * 0.62;
+      if (x < rad || x > L - rad || y < rad || y > H - rad) continue;
+      var dd = blob(x, y, rad, rnd, 7); if (i % 3 === 2) d2 += dd; else d1 += dd;
+    }
+    for (var s = 0; s < 3; s++) { var x0 = c[0] + H * 0.25 + s * H * 0.12, y0 = c[1] + (s - 1) * H * 0.1; d1 += '"/>' + '<path fill="' + o.c1 + '" d="' + band([[x0, y0], [x0 + H * 0.35, y0 + (s - 1) * H * 0.05], [x0 + H * 0.6 - s * H * 0.08, y0 + (s - 1) * H * 0.09]], function (f) { return H * 0.05 * (1 - f) + 1; }); }
+    return svg(L, H, P(d1, o.c1) + (d2 ? P(d2, o.c2) : ''), o);
+  });
+  // 22 Startnummer-rundel: rund plate med ring, til racingnummer
+  add('startnr', 'Startnummer-rundel', function (o) {
+    var D = o.len, R0 = D / 2, ring = D * 0.07;
+    function circ(rr) { return 'M' + r(R0 - rr) + ' ' + r(R0) + 'a' + r(rr) + ' ' + r(rr) + ' 0 1 0 ' + r(2 * rr) + ' 0a' + r(rr) + ' ' + r(rr) + ' 0 1 0 ' + r(-2 * rr) + ' 0Z'; }
+    var b = '<path fill-rule="evenodd" d="' + circ(R0) + circ(R0 - ring) + '" fill="' + o.c2 + '"/>' + P(circ(R0 - ring * 1.5), o.c1);
+    return svg(D, D, b, o);
+  });
+  // 23 Flaggstripe i norske farger, med bølge og skrå ende
+  add('flagg', 'Flaggstripe (Norge)', function (o) {
+    var L = o.len, k = o.thick, unit = 14 * k, Hb = 16 * unit, amp = 18 * k, N = 60, bands = [[0, 6, '#ba0c2f'], [6, 7, '#ffffff'], [7, 9, '#00205b'], [9, 10, '#ffffff'], [10, 16, '#ba0c2f']], b = '';
+    var yOf = function (x, u) { return amp + u * unit + amp * Math.sin(x / L * Math.PI * 3); }, cut = Hb * 0.9;
+    bands.forEach(function (bd) {
+      var top = [], bot = [];
+      var xt = L - cut * (1 - bd[0] / 16), xb = L - cut * (1 - bd[1] / 16);
+      for (var i = 0; i <= N; i++) { top.push([i / N * xt, yOf(i / N * xt, bd[0])]); bot.push([i / N * xb, yOf(i / N * xb, bd[1])]); }
+      b += P(poly(top.concat(bot.reverse())), bd[2]);
+    });
+    return svg(L, Hb + 2 * amp, b, o);
+  });
+  // 24 Fjellsilhuett med snø på toppene og linje under
+  add('fjell', 'Fjellsilhuett', function (o) {
+    var L = o.len, k = o.thick, H = Math.max(180 * k, L * 0.1), base = H - 14 * k, rnd = rng(3), pts = [[0, base]], snow = '', x = 0;
+    while (x < L) {
+      var w = H * (0.6 + rnd() * 0.9), h = base * (0.35 + rnd() * 0.6), px = Math.min(L, x + w / 2), py = base - h;
+      pts.push([px, py]); x = Math.min(L, x + w); pts.push([x, base - h * (0.1 + rnd() * 0.3)]);
+      var sw = w * 0.16, sy = py + h * 0.22; snow += poly([[px, py], [px + sw, sy], [px + sw * 0.4, sy - h * 0.04], [px, sy + h * 0.03], [px - sw * 0.5, sy - h * 0.05], [px - sw, sy]]);
+    }
+    pts.push([L, base]);
+    var b = P(poly(pts), o.c1) + R(0, base + 4 * k, L, 10 * k, o.c2);
+    if (o.c2 !== o.c1) b += P(snow, o.c2);
+    return svg(L, H, b, o);
+  });
+
   G.BKStripes = S;
 })(typeof window !== 'undefined' ? window : globalThis);

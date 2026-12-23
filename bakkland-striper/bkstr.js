@@ -446,8 +446,8 @@
 
   /* Stripene i motivbiblioteket: egen kategori «Dekorstriper», valgt og lagt til akkurat som motiver.
      Designverktøyet henter motivene fra window.BakklandMotifLibrary.items hver gang biblioteket åpnes. */
-  var CAT = 'Dekorstriper', LENS = { klor: 60, prikker: 100, ruter: 100, hockey: 120, lyn: 120, pinstripe: 200 };
-  var TAGS = 'stripe striper dekor bil racing rally';
+  var CAT = 'Dekorstriper', LENS = { klor: 60, prikker: 100, ruter: 100, hockey: 120, lyn: 120, pinstripe: 200, nedre: 200, halvtone: 100, tribal: 120, knust: 120, splatter: 80, startnr: 50, fjell: 200 };
+  var TAGS = 'stripe striper dekor bil varebil racing rally';
   function stripeItems() {
     return S.map(function (sh) {
       var len = LENS[sh.id] || 150;
