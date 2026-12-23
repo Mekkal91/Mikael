@@ -449,7 +449,8 @@
   var CAT = 'Dekorstriper', LENS = { klor: 60, prikker: 100, ruter: 100, hockey: 120, lyn: 120, pinstripe: 200, nedre: 200, halvtone: 100, tribal: 120, knust: 120, splatter: 80, startnr: 50, fjell: 200, fjelltopper: 120, mfade: 200, mkutt: 200, splinter: 120 };
   var TAGS = 'stripe striper dekor bil varebil racing rally';
   function stripeItems() {
-    return S.map(function (sh) {
+    var HIDE = { fjell: 1, fjellpensel: 1, fjellskog: 1, fjelltopper: 1, splinter: 1 }; // tegnes på nytt
+    return S.filter(function (sh) { return !HIDE[sh.id]; }).map(function (sh) {
       var len = LENS[sh.id] || 150;
       return { id: 'bkstripe-' + sh.id, name: sh.name, category: CAT, tags: TAGS + ' ' + sh.id, source: sh.make({ c1: '#0d0e11', c2: '#b0000d', len: len * 10, thick: 1, flip: false }), bkLen: len };
     });
